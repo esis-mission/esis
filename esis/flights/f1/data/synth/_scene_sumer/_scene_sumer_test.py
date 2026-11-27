@@ -232,7 +232,7 @@ class _Observation:
 
     def __init__(self) -> None:
         """Start with no corrections made and no arguments kept."""
-        self.calls = {"remove_stripes": 0, "remove_tilt": 0}
+        self.calls = {"remove_stripes": 0, "remove_drift": 0, "remove_tilt": 0}
         self.arguments = dict()
 
     def remove_bad_steps(self) -> "_Observation":
@@ -246,6 +246,11 @@ class _Observation:
     def remove_stripes(self) -> "_Observation":
         """Count the call and return the observation as it is."""
         self.calls["remove_stripes"] += 1
+        return self
+
+    def remove_drift(self) -> "_Observation":
+        """Count the call and return the observation as it is."""
+        self.calls["remove_drift"] += 1
         return self
 
     def remove_tilt(self) -> "_Observation":
@@ -401,3 +406,27 @@ def test_scene_sumer_defaults(
         **{method: value},
     )
     assert stand_in.calls[method] == int(expected)
+
+
+@pytest.mark.parametrize("name", [None, "none"])
+@pytest.mark.parametrize("value,expected", [(None, True), (False, False)])
+def test_scene_sumer_remove_drift(
+    stand_in: _Observation,
+    name: None | str,
+    value: None | bool,
+    expected: bool,
+) -> None:
+    """
+    The drift is removed by default, whatever the pass.
+
+    :meth:`~soho.sumer.SpectrographObservation.remove_drift` itself leaves
+    alone the passes too short to measure it.
+    """
+    time_start, time_stop = _times(name)
+    kwargs = dict() if value is None else dict(remove_drift=value)
+    esis.flights.f1.data.synth.scene_sumer(
+        time_start=time_start,
+        time_stop=time_stop,
+        **kwargs,
+    )
+    assert stand_in.calls["remove_drift"] == int(expected)
