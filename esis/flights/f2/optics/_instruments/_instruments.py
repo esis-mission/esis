@@ -15,42 +15,31 @@ __all__ = [
 ]
 
 angle_blaze = 2.1 * u.deg
-"""The blaze angle of the ESIS-II diffraction gratings."""
+"""The angle of the blaze facets of the ESIS-II diffraction gratings."""
 
-efficiency_groove = 0.6
+angle_antiblaze = 4 * angle_blaze
 """
-The groove efficiency of the ESIS-II diffraction gratings in first order,
-the fraction of the light their coating reflects which the grooves send
-into that order.
+The angle of the antiblaze facets of the ESIS-II diffraction gratings.
 
-This is the minimum the grating manufacturer quoted, relative to a gold
-mirror, until a simulation of the manufactured grooves or a measurement
-of a coated grating replaces it.
+This is four times :data:`angle_blaze`, the shallowest antiblaze facet the
+grating manufacturer quoted, until a measurement of the manufactured
+grooves replaces it.
 """
 
 
-def _rulings_quoted(grating: esis.optics.Grating) -> None:
+def _rulings_science(grating: esis.optics.Grating) -> None:
     """
-    Replace the inherited ruling model of the science gratings.
+    Model the science gratings as triangular grooves.
 
-    The new rulings send :data:`efficiency_groove` of the light into
-    first order at every wavelength.
+    Each groove has a blaze facet at :data:`angle_blaze` and an antiblaze
+    facet at :data:`angle_antiblaze`.
     """
     rulings = grating.rulings
-    wavelength = na.ScalarArray(
-        ndarray=u.Quantity([wavelength_Ne_VII, wavelength_Si_XII]),
-        axes="wavelength",
-    )
-    grating.rulings = optika.rulings.MeasuredRulings(
+    grating.rulings = optika.rulings.BlazedRulings(
         spacing=rulings.spacing,
+        angle_blaze=angle_blaze,
+        angle_antiblaze=angle_antiblaze,
         diffraction_order=rulings.diffraction_order,
-        efficiency_measured=na.FunctionArray(
-            inputs=na.SpectralDirectionalVectorArray(
-                wavelength=wavelength,
-                direction=0 * u.deg,
-            ),
-            outputs=na.broadcast_to(efficiency_groove, wavelength.shape),
-        ),
     )
 
 
@@ -176,7 +165,7 @@ def design_proposed(
     result.primary_mirror.material = materials.multilayer_SiSc()
     result.grating.material = materials.multilayer_SiSc()
 
-    _rulings_quoted(result.grating)
+    _rulings_science(result.grating)
 
     return result
 
@@ -495,7 +484,7 @@ def design_guess(
             axis="wavelength",
         )
 
-    _rulings_quoted(result.grating)
+    _rulings_science(result.grating)
 
     return result
 
