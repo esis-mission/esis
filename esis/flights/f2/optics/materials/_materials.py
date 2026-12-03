@@ -281,7 +281,7 @@ def _multilayer_SiSc(
 
 
 def multilayer_SiSc(
-    thickness_substrate: u.Quantity = 30 * u.mm,
+    thickness_substrate: None | u.Quantity = None,
 ) -> optika.materials.MultilayerMirror:
     r"""
     Load the coating design for ESIS II, which uses :math:`\text{Si/Sc}` layers.
@@ -313,8 +313,8 @@ def multilayer_SiSc(
     Parameters
     ----------
     thickness_substrate
-        The thickness of the glass substrate. The default is the center
-        thickness of the primary mirror; the gratings are thinner.
+        The thickness of the glass substrate. If :obj:`None`, the center
+        thickness of the primary mirror, 30 mm. The gratings are thinner.
 
     Examples
     --------
@@ -352,6 +352,8 @@ def multilayer_SiSc(
         ax.set_xlabel(f"wavelength ({wavelength.unit:latex_inline})");
         ax.set_ylabel("reflectivity");
     """
+    if thickness_substrate is None:
+        thickness_substrate = 30 * u.mm
     Si, Sc = multilayer_SiSc_sample_fit().layers[~0].layers
     return _multilayer_SiSc(
         period=26.13 * u.nm,

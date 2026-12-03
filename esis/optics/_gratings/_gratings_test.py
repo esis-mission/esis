@@ -90,13 +90,6 @@ class AbstractTestAbstractGrating(
             assert isinstance(na.as_named_array(result), na.AbstractScalar)
             assert na.unit_normalized(result).is_equivalent(u.nm)
 
-    def test_num_folds(
-        self,
-        a: esis.optics.abc.AbstractGrating,
-    ):
-        assert isinstance(a.num_folds, int)
-        assert a.num_folds >= 0
-
     def test_angle_aperture(
         self,
         a: esis.optics.abc.AbstractGrating,
@@ -137,43 +130,44 @@ class AbstractTestAbstractGrating(
         assert isinstance(na.as_named_array(result), na.AbstractScalar)
         assert na.unit_normalized(result).is_equivalent(u.mm)
 
-    def test_clearance(
-        self,
-        a: esis.optics.abc.AbstractGrating,
-    ):
-        result = a.clearance
-        assert isinstance(na.as_named_array(result), na.AbstractScalar)
-        assert na.unit_normalized(result).is_equivalent(u.mm)
-
     def test_width_edge_inner(
         self,
         a: esis.optics.abc.AbstractGrating,
-    ):
+    ) -> None:
         result = a.width_edge_inner
-        if result is not None:
-            assert na.unit_normalized(result).is_equivalent(u.mm)
+        assert isinstance(na.as_named_array(result), na.AbstractScalar)
+        assert na.unit_normalized(result).is_equivalent(u.mm)
 
     def test_width_edge_outer(
         self,
         a: esis.optics.abc.AbstractGrating,
-    ):
+    ) -> None:
         result = a.width_edge_outer
-        if result is not None:
-            assert na.unit_normalized(result).is_equivalent(u.mm)
+        assert isinstance(na.as_named_array(result), na.AbstractScalar)
+        assert na.unit_normalized(result).is_equivalent(u.mm)
 
-    def test_height_mechanical(
+    def test_distance_edge_inner(
         self,
         a: esis.optics.abc.AbstractGrating,
-    ):
-        result = a.height_mechanical
+    ) -> None:
+        result = a.distance_edge_inner
+        assert isinstance(na.as_named_array(result), na.AbstractScalar)
         assert na.unit_normalized(result).is_equivalent(u.mm)
-        assert np.all(result > 0 * u.mm)
+
+    def test_distance_edge_outer(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ) -> None:
+        result = a.distance_edge_outer
+        assert isinstance(na.as_named_array(result), na.AbstractScalar)
+        assert na.unit_normalized(result).is_equivalent(u.mm)
 
     def test_distance_apex(
         self,
         a: esis.optics.abc.AbstractGrating,
-    ):
+    ) -> None:
         result = a.distance_apex
+        assert isinstance(na.as_named_array(result), na.AbstractScalar)
         assert na.unit_normalized(result).is_equivalent(u.mm)
 
     def test_surface(
@@ -185,37 +179,33 @@ class AbstractTestAbstractGrating(
     def test_surface_edges(
         self,
         a: esis.optics.abc.AbstractGrating,
-    ):
+    ) -> None:
         """
-        Check the substrate against the clear aperture and its edge widths.
+        Check the outlines of the substrate and of the clear aperture.
 
-        The substrate spans the borders around the clear aperture, and if its
-        edge widths are given, the substrate has them.
+        The substrate has the edges it is given, and the clear aperture is the
+        borders inside it.
         """
         surface = a.surface
-        clear = surface.aperture
         mech = surface.aperture_mechanical
-        clear = na.nominal(clear.transformation(clear.vertices))
-        mech = na.nominal(mech.transformation(mech.vertices))
+        clear = surface.aperture
+        mech = mech.transformation(mech.vertices)
+        clear = clear.transformation(clear.vertices)
 
-        assert np.allclose(mech.x.max(), clear.x.max() + a.width_border)
-        assert np.allclose(mech.x.min(), clear.x.min() - a.width_border_inner)
+        assert np.allclose(mech.x.min(), -a.distance_edge_inner)
+        assert np.allclose(mech.x.max(), a.distance_edge_outer)
+        assert np.allclose(2 * abs(mech.y).min(), a.width_edge_inner)
+        assert np.allclose(2 * abs(mech.y).max(), a.width_edge_outer)
 
-        # the sides of the clear aperture are `width_border` inside the sides
-        # of the substrate
+        assert np.allclose(clear.x.min(), -a.halfwidth_inner)
+        assert np.allclose(clear.x.max(), a.halfwidth_outer)
+
+        # every corner of the clear aperture is `width_border` from the nearer
+        # side of the substrate
         angle = a.angle_aperture / 2
-        x = clear.x.max()
-        y_mech = (x + a.distance_apex) * np.tan(angle)
-        y_clear = y_mech - a.width_border / np.cos(angle)
-        assert np.allclose(clear.y.max(), y_clear)
-
-        if a.width_edge_inner is not None and a.width_edge_outer is not None:
-            width = 2 * mech.y.max()
-            assert np.allclose(width, a.width_edge_outer)
-            # the narrow corners are the vertices nearest the apex
-            r = np.sqrt(np.square(mech.x + a.distance_apex) + np.square(mech.y))
-            width_inner = 2 * r.min() * np.sin(angle)
-            assert np.allclose(width_inner, a.width_edge_inner)
+        x = clear.x + a.distance_apex
+        distance_side = x * np.sin(angle) - abs(clear.y) * np.cos(angle)
+        assert np.allclose(distance_side, a.width_border)
 
 
 @pytest.mark.parametrize(
@@ -231,12 +221,12 @@ class AbstractTestAbstractGrating(
                 depth=10 * u.nm,
                 diffraction_order=1,
             ),
-            num_folds=8,
-            halfwidth_inner=10 * u.mm,
-            halfwidth_outer=15 * u.mm,
+            width_edge_inner=5 * u.mm,
+            width_edge_outer=25 * u.mm,
+            distance_edge_inner=12 * u.mm,
+            distance_edge_outer=16 * u.mm,
             width_border=1 * u.mm,
             width_border_inner=2 * u.mm,
-            clearance=1 * u.mm,
             distance_radial=50 * u.mm,
             yaw=20 * u.deg,
             slope_error=3 * u.urad,
@@ -251,15 +241,13 @@ class AbstractTestAbstractGrating(
                 depth=10 * u.nm,
                 diffraction_order=-1,
             ),
-            num_folds=8,
-            halfwidth_inner=8.44 * u.mm,
-            halfwidth_outer=8.49 * u.mm,
-            width_border=2 * u.mm,
-            width_border_inner=4.58 * u.mm,
-            clearance=1.25 * u.mm,
-            distance_radial=20.75 * u.mm,
             width_edge_inner=3.70 * u.mm,
             width_edge_outer=23.34 * u.mm,
+            distance_edge_inner=13.02 * u.mm,
+            distance_edge_outer=10.49 * u.mm,
+            width_border=2 * u.mm,
+            width_border_inner=4.58 * u.mm,
+            distance_radial=20.75 * u.mm,
         ),
     ],
 )

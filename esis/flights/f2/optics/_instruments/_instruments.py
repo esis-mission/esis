@@ -183,7 +183,7 @@ def design_proposed(
 
     result.primary_mirror.material = materials.multilayer_SiSc()
     result.grating.material = materials.multilayer_SiSc(
-        thickness_substrate=thickness_grating,
+        thickness_substrate=thickness_grating.copy(),
     )
 
     _rulings_quoted(result.grating)
@@ -372,7 +372,7 @@ def design_guess(
 
     result.primary_mirror.material = materials.multilayer_SiSc()
     result.grating.material = materials.multilayer_SiSc(
-        thickness_substrate=thickness_grating,
+        thickness_substrate=thickness_grating.copy(),
     )
 
     w1 = wavelength_Ne_VII
