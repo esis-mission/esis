@@ -154,6 +154,13 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     needs: build
+    # Every deploy to esis-pr-previews force-pushes a single commit, so two at
+    # once would undo each other. This group, shared with preview_cleanup.yml,
+    # runs them one at a time. GitHub keeps only the newest job waiting in a
+    # group, so a deploy that is replaced while it waits shows as cancelled.
+    concurrency:
+      group: esis-pr-previews
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -171,9 +178,14 @@ jobs:
           rm artifact.tar
           cd ..
 
+      # the branch name goes through the environment rather than into the
+      # script, since anyone who opens a pull request chooses it
       - name: Save URL slug variable
+        env:
+          NUMBER: ${{ github.event.number }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
-          echo "URL_SLUG=${{ github.event.number }}-${{ github.head_ref }}" >> $GITHUB_ENV
+          echo "URL_SLUG=$NUMBER-$HEAD_REF" >> "$GITHUB_ENV"
 
       # Building the documentation takes long enough that a pull request can
       # be closed while it runs. The cleanup which removes the preview has

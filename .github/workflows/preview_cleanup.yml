@@ -2,15 +2,30 @@ name: Preview Cleanup
 
 permissions:
   contents: write
+  pull-requests: read
 
 on:
   pull_request_target:
     types:
       - closed
+  # GitHub cannot rerun a run that failed to start, so this removes the
+  # preview of a pull request whose cleanup did not happen
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: The number of the pull request whose preview to remove
+        required: true
+        type: number
 
 jobs:
   cleanup:
     runs-on: ubuntu-latest
+    # Every deploy to esis-pr-previews force-pushes a single commit, so two at
+    # once would undo each other. This group, shared with the deploy-preview
+    # job of docs.yml, runs them one at a time.
+    concurrency:
+      group: esis-pr-previews
+      cancel-in-progress: false
     steps:
 
       - name: Checkout repository
@@ -18,24 +33,35 @@ jobs:
 
       - run: mkdir -p empty_dir
 
+      # The branch name goes through the environment rather than into the
+      # script, since anyone who opens a pull request chooses it.
       - name: Url slug variable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
         run: |
-          echo "URL_SLUG=${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.ref }}" >> $GITHUB_ENV
+          ref=$(gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName)
+          echo "URL_SLUG=$NUMBER-$ref" >> "$GITHUB_ENV"
 
       # A pull request closed before its documentation finished building has
       # no preview to remove, and the deploy action fails rather than doing
-      # nothing when it is asked to delete what is not there.
+      # nothing when it is asked to delete what is not there. Any answer but
+      # "found" or "not found" (such as the 403 of a rate limit) fails the job,
+      # so that a preview is never left behind silently.
       - name: Look for a preview to remove
         id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            --header "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/esis-mission/esis-pr-previews/contents/${URL_SLUG}")
           echo "status $status for ${URL_SLUG}"
-          if [ "$status" = "200" ]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
+          case "$status" in
+            200) echo "exists=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "exists=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::could not tell whether ${URL_SLUG} has a preview"; exit 1 ;;
+          esac
 
       - name: Deploy
         if: steps.preview.outputs.exists == 'true'
