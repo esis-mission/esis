@@ -546,7 +546,7 @@ def test_as_built_figure_primary(num_distribution: int) -> None:
         axis=("primary_x", "primary_y"),
     )
     assert np.all(result.primary_mirror.slope_error == slope_error)
-    assert np.isclose(slope_error.ndarray, 1.164 * u.urad, rtol=1e-3, atol=0)
+    assert np.isclose(slope_error.ndarray, 1.125 * u.urad, rtol=1e-3, atol=0)
 
 
 def test_as_built_figure_primary_rays() -> None:

@@ -87,6 +87,38 @@ def test_figure_measurement() -> None:
     assert np.all((1 < rms) & (rms < 2.5))
 
 
+def test_figure_measurement_filtered() -> None:
+    """
+    The filter takes the structure finer than its cutoff out of each map.
+
+    It takes out most of a nanometer, and each map covers the same pixels
+    as before.
+    """
+    numbers = na.ScalarArray(
+        ndarray=np.array(["UBO-16-024", "UBO-16-017", "UBO-16-019", "UBO-16-014"]),
+        axes="c",
+    )
+    figure = _figures.figure_measurement(numbers, _aperture())
+    unfiltered = _figures.figure_measurement(
+        manufacturing_number=numbers,
+        aperture=_aperture(),
+        period_cutoff=0 * u.mm,
+    )
+
+    assert np.all(figure.inputs.x == unfiltered.inputs.x)
+    assert np.all(figure.inputs.y == unfiltered.inputs.y)
+    height = figure.outputs.ndarray.to_value(u.nm)
+    height_unfiltered = unfiltered.outputs.ndarray.to_value(u.nm)
+    assert np.array_equal(np.isfinite(height), np.isfinite(height_unfiltered))
+
+    removed = height_unfiltered - height
+    rms_removed = np.sqrt(np.nanmean(np.square(removed), axis=(1, 2)))
+    rms = np.sqrt(np.nanmean(np.square(height), axis=(1, 2)))
+    rms_unfiltered = np.sqrt(np.nanmean(np.square(height_unfiltered), axis=(1, 2)))
+    assert np.all((0.5 < rms_removed) & (rms_removed < 1.5))
+    assert np.all(rms < rms_unfiltered)
+
+
 def test_figure_measurement_axes() -> None:
     """The maps have the axes of the numbers of the gratings they are maps of."""
     numbers = na.ScalarArray(

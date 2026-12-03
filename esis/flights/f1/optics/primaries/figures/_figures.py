@@ -8,10 +8,25 @@ __all__ = [
     "figure_measurement",
 ]
 
+_period_cutoff = 3 * u.mm
+"""
+The period of the ripples whose amplitude the filter of the map halves.
+
+Finer than this, the map is mostly the error of the interferometer rather
+than the figure of the mirror.
+Half the difference of the two measurements is as large there as their
+mean, and the two measurements are correlated where they fell on the same
+pixels of the camera of the interferometer, but not where they fell on the
+same part of the mirror.
+At periods between this and twice this, about a third of the power of the
+map is the figure of the mirror.
+"""
+
 
 def figure_measurement(
     axis_x: str = "primary_x",
     axis_y: str = "primary_y",
+    period_cutoff: u.Quantity = _period_cutoff,
 ) -> na.FunctionArray[na.Cartesian2dVectorArray, na.ScalarArray]:
     """
     Load our measurement of the figure of the primary mirror which flew.
@@ -23,6 +38,9 @@ def figure_measurement(
     degrees about its axis between them.
     Piston, tilt, power, and the spherical aberration which a paraboloid
     shows at its center of curvature were removed from it.
+    The structure finer than ``period_cutoff`` is then filtered out of it,
+    since it is mostly the error of the interferometer, by convolving it with
+    a Gaussian which halves the amplitude of a ripple of that period.
 
     The map is downloaded from the
     `esis-data-2019 <https://github.com/esis-mission/esis-data-2019/releases/tag/metrology-v1.1>`_
@@ -44,6 +62,10 @@ def figure_measurement(
         The name of the logical axis along the columns of the map.
     axis_y
         The name of the logical axis along the rows of the map.
+    period_cutoff
+        The period of the ripples whose amplitude the filter halves.
+        The default is :data:`_period_cutoff`, and zero leaves the map as the
+        interferometer measured it.
 
     Examples
     --------
@@ -83,8 +105,13 @@ def figure_measurement(
     # The map is in waves, and the wedge of the measurement makes it the
     # height of the surface. Masked pixels hold the largest 32-bit number.
     data = np.where(data == np.finfo(np.float32).max, np.nan, data)
+    data = _metrology._smooth(
+        height=data.astype(float),
+        period=period_cutoff.to_value(u.mm),
+        spacing=spacing.to_value(u.mm),
+    )
     height = na.ScalarArray(
-        ndarray=(data.astype(float) * wavelength).to(u.nm),
+        ndarray=(data * wavelength).to(u.nm),
         axes=(axis_y, axis_x),
     )
 

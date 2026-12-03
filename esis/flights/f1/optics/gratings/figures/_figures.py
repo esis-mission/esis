@@ -45,6 +45,20 @@ It is the rim where the ruled area of the grating meets the border of the
 blank, which steps the phase of the light the interferometer measured.
 """
 
+_period_cutoff = 0.75 * u.mm
+"""
+The period of the ripples whose amplitude the filter of each map halves.
+
+Finer than this, the maps are mostly the error of the interferometer rather
+than the figure of the gratings.
+The three measurements of a grating are correlated there where they fell on
+the same pixels of the camera of the interferometer, but not where they fell
+on the same part of the grating, which moved a little between them.
+At longer periods they are also correlated on the grating, but since it
+moved so little, this does not tell the figure of the grating from the
+errors of the interferometer.
+"""
+
 _angle_search = 8 * u.deg
 """
 How far each grating is searched for turned about its axis, either way, in
@@ -72,6 +86,7 @@ def figure_measurement(
     aperture: optika.apertures.AbstractPolygonalAperture,
     axis_x: str = "grating_x",
     axis_y: str = "grating_y",
+    period_cutoff: u.Quantity = _period_cutoff,
 ) -> na.FunctionArray[na.Cartesian2dVectorArray, na.ScalarArray]:
     """
     Load our measurement of the figure of the gratings which flew.
@@ -107,7 +122,12 @@ def figure_measurement(
         how the grating was aligned rather than its figure.
         Its radius of curvature was measured on its own.
     #.  The three maps of each grating are averaged where all three of them
-        measured it, and piston, tilt, and power are removed from the mean.
+        measured it.
+    #.  The structure finer than ``period_cutoff`` is filtered out of the
+        mean, since it is mostly the error of the interferometer, by
+        convolving it with a Gaussian which halves the amplitude of a ripple
+        of that period, and piston, tilt, and power are removed from the
+        result.
 
     The clear aperture is symmetric about the :math:`x` axis, so the fit
     cannot tell which way the grating faced the interferometer about it.
@@ -128,6 +148,10 @@ def figure_measurement(
         the clear aperture to its outer edge.
     axis_y
         The name of the logical axis along :math:`y`.
+    period_cutoff
+        The period of the ripples whose amplitude the filter halves.
+        The default is :data:`_period_cutoff`, and zero leaves the mean of the
+        maps unfiltered.
 
     Raises
     ------
@@ -199,6 +223,7 @@ def figure_measurement(
             corners=corners,
             width_reference=_width_reference.to_value(u.mm),
             width_edge=_width_edge.to_value(u.mm),
+            period_cutoff=period_cutoff.to_value(u.mm),
             known_hash=_metrology._hash,
             versions=_caching.versions(*_packages),
         )
@@ -223,6 +248,7 @@ def _figure_measurement(
     corners: tuple[tuple[float, float], ...],
     width_reference: float,
     width_edge: float,
+    period_cutoff: float,
     known_hash: str,
     versions: dict[str, None | str],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -247,6 +273,9 @@ def _figure_measurement(
         :data:`_width_reference`, in millimeters.
     width_edge
         :data:`_width_edge`, in millimeters.
+    period_cutoff
+        The period of the ripples whose amplitude the filter of the mean
+        halves, in millimeters.
     known_hash
         The hash of the archive of the measurements.
     versions
@@ -301,6 +330,7 @@ def _figure_measurement(
     maps = np.stack(maps)
     measured = np.all(np.isfinite(maps), axis=0)
     mean = np.where(measured, np.mean(maps, axis=0), np.nan)
+    mean = _metrology._smooth(mean, period_cutoff, spacing)
     return x, y, _remove(mean, x_grid, y_grid)
 
 
