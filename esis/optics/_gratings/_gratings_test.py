@@ -1,4 +1,5 @@
 import pytest
+import numpy as np
 import astropy.units as u
 import named_arrays as na
 import optika
@@ -89,13 +90,6 @@ class AbstractTestAbstractGrating(
             assert isinstance(na.as_named_array(result), na.AbstractScalar)
             assert na.unit_normalized(result).is_equivalent(u.nm)
 
-    def test_num_folds(
-        self,
-        a: esis.optics.abc.AbstractGrating,
-    ):
-        assert isinstance(a.num_folds, int)
-        assert a.num_folds >= 0
-
     def test_angle_aperture(
         self,
         a: esis.optics.abc.AbstractGrating,
@@ -136,11 +130,43 @@ class AbstractTestAbstractGrating(
         assert isinstance(na.as_named_array(result), na.AbstractScalar)
         assert na.unit_normalized(result).is_equivalent(u.mm)
 
-    def test_clearance(
+    def test_width_edge_inner(
         self,
         a: esis.optics.abc.AbstractGrating,
-    ):
-        result = a.clearance
+    ) -> None:
+        result = a.width_edge_inner
+        assert isinstance(na.as_named_array(result), na.AbstractScalar)
+        assert na.unit_normalized(result).is_equivalent(u.mm)
+
+    def test_width_edge_outer(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ) -> None:
+        result = a.width_edge_outer
+        assert isinstance(na.as_named_array(result), na.AbstractScalar)
+        assert na.unit_normalized(result).is_equivalent(u.mm)
+
+    def test_distance_edge_inner(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ) -> None:
+        result = a.distance_edge_inner
+        assert isinstance(na.as_named_array(result), na.AbstractScalar)
+        assert na.unit_normalized(result).is_equivalent(u.mm)
+
+    def test_distance_edge_outer(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ) -> None:
+        result = a.distance_edge_outer
+        assert isinstance(na.as_named_array(result), na.AbstractScalar)
+        assert na.unit_normalized(result).is_equivalent(u.mm)
+
+    def test_distance_apex(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ) -> None:
+        result = a.distance_apex
         assert isinstance(na.as_named_array(result), na.AbstractScalar)
         assert na.unit_normalized(result).is_equivalent(u.mm)
 
@@ -149,6 +175,37 @@ class AbstractTestAbstractGrating(
         a: esis.optics.abc.AbstractGrating,
     ):
         assert isinstance(a.surface, optika.surfaces.AbstractSurface)
+
+    def test_surface_edges(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ) -> None:
+        """
+        Check the outlines of the substrate and of the clear aperture.
+
+        The substrate has the edges it is given, and the clear aperture is the
+        borders inside it.
+        """
+        surface = a.surface
+        mech = surface.aperture_mechanical
+        clear = surface.aperture
+        mech = mech.transformation(mech.vertices)
+        clear = clear.transformation(clear.vertices)
+
+        assert np.allclose(mech.x.min(), -a.distance_edge_inner)
+        assert np.allclose(mech.x.max(), a.distance_edge_outer)
+        assert np.allclose(2 * abs(mech.y).min(), a.width_edge_inner)
+        assert np.allclose(2 * abs(mech.y).max(), a.width_edge_outer)
+
+        assert np.allclose(clear.x.min(), -a.halfwidth_inner)
+        assert np.allclose(clear.x.max(), a.halfwidth_outer)
+
+        # every corner of the clear aperture is `width_border` from the nearer
+        # side of the substrate
+        angle = a.angle_aperture / 2
+        x = clear.x + a.distance_apex
+        distance_side = x * np.sin(angle) - abs(clear.y) * np.cos(angle)
+        assert np.allclose(distance_side, a.width_border)
 
 
 @pytest.mark.parametrize(
@@ -164,18 +221,34 @@ class AbstractTestAbstractGrating(
                 depth=10 * u.nm,
                 diffraction_order=1,
             ),
-            num_folds=8,
-            halfwidth_inner=10 * u.mm,
-            halfwidth_outer=15 * u.mm,
+            width_edge_inner=5 * u.mm,
+            width_edge_outer=25 * u.mm,
+            distance_edge_inner=12 * u.mm,
+            distance_edge_outer=16 * u.mm,
             width_border=1 * u.mm,
             width_border_inner=2 * u.mm,
-            clearance=1 * u.mm,
             distance_radial=50 * u.mm,
             yaw=20 * u.deg,
             slope_error=3 * u.urad,
             roughness=4 * u.nm,
             microroughness=1 * u.nm,
-        )
+        ),
+        esis.optics.Grating(
+            sag=optika.sags.SphericalSag(-924 * u.mm),
+            material=optika.materials.Mirror(),
+            rulings=optika.rulings.SawtoothRulings(
+                spacing=1800 / u.mm,
+                depth=10 * u.nm,
+                diffraction_order=-1,
+            ),
+            width_edge_inner=3.70 * u.mm,
+            width_edge_outer=23.34 * u.mm,
+            distance_edge_inner=13.02 * u.mm,
+            distance_edge_outer=10.49 * u.mm,
+            width_border=2 * u.mm,
+            width_border_inner=4.58 * u.mm,
+            distance_radial=20.75 * u.mm,
+        ),
     ],
 )
 class TestGrating(

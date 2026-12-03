@@ -62,6 +62,48 @@ def test_design_full(num_distribution: int):
     assert _is_uncertain(result) == (num_distribution != 0)
 
 
+def test_design_full_grating_outline() -> None:
+    """
+    Check the outline of the gratings against the grating drawing.
+
+    The corners of the substrate are 13.02 mm from the vertex on the narrow
+    edge, 1.85 mm either side of the center line, and 10.49 mm from the vertex
+    on the wide edge, 11.67 mm either side of it. The clear aperture is 4.58 mm
+    inside the narrow edge and 2 mm inside the others.
+    """
+    grating = esis.flights.f1.optics.design_full(num_distribution=0).grating
+    surface = grating.surface
+    mech = surface.aperture_mechanical
+    mech = mech.transformation(mech.vertices)
+    clear = surface.aperture
+    clear = clear.transformation(clear.vertices)
+    assert np.allclose(mech.x.min(), -13.02 * u.mm)
+    assert np.allclose(mech.x.max(), 10.49 * u.mm)
+    assert np.allclose(abs(mech.y).min(), 1.85 * u.mm)
+    assert np.allclose(abs(mech.y).max(), 11.67 * u.mm)
+    assert np.allclose(clear.x.min(), (-13.02 + 4.58) * u.mm)
+    assert np.allclose(clear.x.max(), (10.49 - 2) * u.mm)
+
+
+def test_design_full_grating_clearance() -> None:
+    """
+    Check that the substrates of neighboring gratings do not touch.
+
+    Every corner of a substrate is more than 1 mm from the plane between its
+    channel and the next, so neighboring substrates are more than 2 mm apart.
+    """
+    result = esis.flights.f1.optics.design_full(num_distribution=0)
+    grating = result.grating
+    aperture = grating.surface.aperture_mechanical
+    corners = aperture.transformation(aperture.vertices)
+    # the corners relative to the axis of symmetry, in the plane of the grating
+    x = grating.distance_radial + corners.x
+    y = abs(corners.y)
+    angle = 180 * u.deg / result.primary_mirror.num_folds
+    distance = x * np.sin(angle) - y * np.cos(angle)
+    assert np.all(distance > 1 * u.mm)
+
+
 @pytest.mark.parametrize("num_distribution", [0, 11])
 def test_design(num_distribution: int):
     result = esis.flights.f1.optics.design(

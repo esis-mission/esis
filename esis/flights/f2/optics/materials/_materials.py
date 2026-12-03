@@ -280,7 +280,9 @@ def _multilayer_SiSc(
     )
 
 
-def multilayer_SiSc() -> optika.materials.MultilayerMirror:
+def multilayer_SiSc(
+    thickness_substrate: None | u.Quantity = None,
+) -> optika.materials.MultilayerMirror:
     r"""
     Load the coating design for ESIS II, which uses :math:`\text{Si/Sc}` layers.
 
@@ -307,6 +309,12 @@ def multilayer_SiSc() -> optika.materials.MultilayerMirror:
     - the widths of the erf interfaces on top of the Si layers (Sc on Si) and
       on top of the Sc layers (Si on Sc) are those
       :func:`multilayer_SiSc_sample_fit` finds for the sample.
+
+    Parameters
+    ----------
+    thickness_substrate
+        The thickness of the glass substrate. If :obj:`None`, the center
+        thickness of the primary mirror, 30 mm. The gratings are thinner.
 
     Examples
     --------
@@ -344,6 +352,8 @@ def multilayer_SiSc() -> optika.materials.MultilayerMirror:
         ax.set_xlabel(f"wavelength ({wavelength.unit:latex_inline})");
         ax.set_ylabel("reflectivity");
     """
+    if thickness_substrate is None:
+        thickness_substrate = 30 * u.mm
     Si, Sc = multilayer_SiSc_sample_fit().layers[~0].layers
     return _multilayer_SiSc(
         period=26.13 * u.nm,
@@ -353,7 +363,7 @@ def multilayer_SiSc() -> optika.materials.MultilayerMirror:
         width_Sc=Sc.interface.width,
         substrate=optika.materials.Layer(
             chemical=optika.chemicals.Chemical("SiO2", is_amorphous=True),
-            thickness=30 * u.mm,
+            thickness=thickness_substrate,
             interface=optika.materials.profiles.ErfInterfaceProfile(7 * u.AA),
             kwargs_plot=dict(
                 color="gray",

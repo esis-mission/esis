@@ -114,6 +114,21 @@ def test_multilayer_SiSc_reflectivity():
     assert np.all(r < 0.32)
 
 
+def test_multilayer_SiSc_thickness_substrate() -> None:
+    """
+    Check the thickness of the substrate of the coating design.
+
+    It is 30 mm unless given, and each call makes its own, so changing one in
+    place does not change the next.
+    """
+    a = materials.multilayer_SiSc()
+    b = materials.multilayer_SiSc()
+    assert a.substrate.thickness == 30 * u.mm
+    assert a.substrate.thickness is not b.substrate.thickness
+    result = materials.multilayer_SiSc(thickness_substrate=10 * u.mm)
+    assert result.substrate.thickness == 10 * u.mm
+
+
 def test_time_coating_sample() -> None:
     """The sample was coated on the date in its name."""
     path = _materials._path_directory() / "multilayer/mul080572.abs"

@@ -178,6 +178,27 @@ def test_efficiency_groove(design: Callable[..., esis.optics.Instrument]):
     assert np.all(efficiency == _instruments.efficiency_groove)
 
 
+@pytest.mark.parametrize(
+    "design",
+    [
+        esis.flights.f2.optics.design_proposed,
+        esis.flights.f2.optics.design_guess,
+        esis.flights.f2.optics.design_single,
+        esis.flights.f2.optics.design,
+    ],
+)
+def test_thickness_substrate(design: Callable[..., esis.optics.Instrument]) -> None:
+    """
+    Check the substrates of every EUV design of ESIS-II.
+
+    The gratings are 10 mm thick, as on their drawing, and the primary mirror
+    30 mm.
+    """
+    result = design(num_distribution=0)
+    assert result.grating.material.substrate.thickness == 10 * u.mm
+    assert result.primary_mirror.material.substrate.thickness == 30 * u.mm
+
+
 @pytest.mark.parametrize("num_distribution", [0, 11])
 def test_design_single(num_distribution: int):
     result = esis.flights.f2.optics.design_single(

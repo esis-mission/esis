@@ -95,47 +95,73 @@ class AbstractGrating(
 
     @property
     @abc.abstractmethod
-    def num_folds(self) -> int:
-        """
-        The order of the rotational symmetry of the optical system.
-
-        This determines the aperture wedge angle of this grating.
-        """
-
-    @property
-    def angle_aperture(self) -> u.Quantity | na.AbstractScalar:
-        r"""
-        The angle of the grating's aperture.
-
-        This is equal to :math:`2 \pi / n` radians, where :math:`n` is the
-        order of the rotational symmetry of the optical system.
-        """
-        return (360 * u.deg) / self.num_folds
+    def width_edge_inner(self) -> u.Quantity | na.AbstractScalar:
+        """The width of the narrow edge of the substrate."""
 
     @property
     @abc.abstractmethod
-    def halfwidth_inner(self) -> u.Quantity | na.AbstractScalar:
-        """The distance from the apex to the inner edge of the clear aperture."""
+    def width_edge_outer(self) -> u.Quantity | na.AbstractScalar:
+        """The width of the wide edge of the substrate."""
 
     @property
     @abc.abstractmethod
-    def halfwidth_outer(self) -> u.Quantity | na.AbstractScalar:
-        """The distance from the apex to the outer edge of the clear aperture."""
+    def distance_edge_inner(self) -> u.Quantity | na.AbstractScalar:
+        """The distance from the vertex to the narrow edge of the substrate."""
+
+    @property
+    @abc.abstractmethod
+    def distance_edge_outer(self) -> u.Quantity | na.AbstractScalar:
+        """The distance from the vertex to the wide edge of the substrate."""
 
     @property
     @abc.abstractmethod
     def width_border(self) -> u.Quantity | na.AbstractScalar:
-        """The nominal width of the border around the clear aperture."""
+        """
+        The width of the border on the sides and wide edge of the substrate.
+
+        The clear aperture is this far inside them.
+        """
 
     @property
     @abc.abstractmethod
     def width_border_inner(self) -> u.Quantity | na.AbstractScalar:
-        """The width of the border on the narrow edge of the grating."""
+        """
+        The width of the border on the narrow edge of the substrate.
+
+        The clear aperture is this far inside it.
+        """
 
     @property
-    @abc.abstractmethod
-    def clearance(self) -> u.Quantity | na.AbstractScalar:
-        """The minimum distance between adjacent physical gratings."""
+    def halfwidth_inner(self) -> u.Quantity | na.AbstractScalar:
+        """The distance from the vertex to the narrow edge of the clear aperture."""
+        return self.distance_edge_inner - self.width_border_inner
+
+    @property
+    def halfwidth_outer(self) -> u.Quantity | na.AbstractScalar:
+        """The distance from the vertex to the wide edge of the clear aperture."""
+        return self.distance_edge_outer - self.width_border
+
+    @property
+    def angle_aperture(self) -> u.Quantity | na.AbstractScalar:
+        """
+        The angle between the sides of the substrate.
+
+        The sides of the clear aperture are parallel to them.
+        """
+        height = self.distance_edge_inner + self.distance_edge_outer
+        width = self.width_edge_outer - self.width_edge_inner
+        return (2 * np.arctan(width / (2 * height))).to(u.deg)
+
+    @property
+    def distance_apex(self) -> u.Quantity | na.AbstractScalar:
+        """
+        The distance from the vertex to the apex of the substrate.
+
+        The apex is where the sides of the substrate meet when extended past
+        its narrow edge.
+        """
+        angle = self.angle_aperture / 2
+        return self.distance_edge_inner + self.width_edge_inner / 2 / np.tan(angle)
 
     @property
     def transformation(self) -> na.transformations.AbstractTransformation:
@@ -146,30 +172,29 @@ class AbstractGrating(
     def surface(self) -> optika.surfaces.Surface:
         """Represent this object as an :mod:`optika` surface."""
         angle_aperture = self.angle_aperture
-        halfwidth_inner = self.halfwidth_inner
-        halfwidth_outer = self.halfwidth_outer
-        width_border = self.width_border
-        width_border_inner = self.width_border_inner
-        clearance = self.clearance / np.sin(angle_aperture / 2)
-        distance_radial = self.distance_radial
-        side_border_x = width_border / np.sin(angle_aperture / 2) + clearance
-        offset_clear = distance_radial - side_border_x
-        offset_mechanical = distance_radial - clearance
+        # The sides of the clear aperture are parallel to those of the
+        # substrate and `width_border` inside them, so its apex is
+        # `width_border / sin(angle_aperture / 2)` further out along the
+        # bisector.
+        offset_mechanical = self.distance_apex
+        offset_clear = offset_mechanical - self.width_border / np.sin(
+            angle_aperture / 2
+        )
         return optika.surfaces.Surface(
             name="grating",
             sag=self.sag,
             material=self.material,
             aperture=optika.apertures.IsoscelesTrapezoidalAperture(
-                x_left=offset_clear - halfwidth_inner,
-                x_right=offset_clear + halfwidth_outer,
+                x_left=offset_clear - self.halfwidth_inner,
+                x_right=offset_clear + self.halfwidth_outer,
                 angle=angle_aperture,
                 transformation=na.transformations.Cartesian3dTranslation(
                     x=-offset_clear,
                 ),
             ),
             aperture_mechanical=optika.apertures.IsoscelesTrapezoidalAperture(
-                x_left=offset_mechanical - (halfwidth_inner + width_border_inner),
-                x_right=offset_mechanical + halfwidth_outer + width_border,
+                x_left=offset_mechanical - self.distance_edge_inner,
+                x_right=offset_mechanical + self.distance_edge_outer,
                 angle=angle_aperture,
                 transformation=na.transformations.Cartesian3dTranslation(
                     x=-offset_mechanical,
@@ -208,27 +233,31 @@ class Grating(
     rulings: None | optika.rulings.AbstractRulings = None
     """The ruling pattern of this grating."""
 
-    num_folds: int = 0
-    """
-    The order of the rotational symmetry of the optical system.
-    
-    This determines the aperture wedge angle of this grating.
-    """
+    width_edge_inner: u.Quantity | na.AbstractScalar = 0 * u.mm
+    """The width of the narrow edge of the substrate."""
 
-    halfwidth_inner: u.Quantity | na.AbstractScalar = 0 * u.mm
-    """The distance from the apex to the inner edge of the clear aperture."""
+    width_edge_outer: u.Quantity | na.AbstractScalar = 0 * u.mm
+    """The width of the wide edge of the substrate."""
 
-    halfwidth_outer: u.Quantity | na.AbstractScalar = 0 * u.mm
-    """The distance from the apex to the outer edge of the clear aperture."""
+    distance_edge_inner: u.Quantity | na.AbstractScalar = 0 * u.mm
+    """The distance from the vertex to the narrow edge of the substrate."""
+
+    distance_edge_outer: u.Quantity | na.AbstractScalar = 0 * u.mm
+    """The distance from the vertex to the wide edge of the substrate."""
 
     width_border: u.Quantity | na.AbstractScalar = 0 * u.mm
-    """The nominal width of the border around the clear aperture."""
+    """
+    The width of the border on the sides and wide edge of the substrate.
+
+    The clear aperture is this far inside them.
+    """
 
     width_border_inner: u.Quantity | na.AbstractScalar = 0 * u.mm
-    """The width of the border on the narrow edge of the grating."""
+    """
+    The width of the border on the narrow edge of the substrate.
 
-    clearance: u.Quantity | na.AbstractScalar = 0 * u.mm
-    """The minimum distance between adjacent physical gratings."""
+    The clear aperture is this far inside it.
+    """
 
     distance_radial: u.Quantity | na.AbstractScalar = 0 * u.mm
     """The distance of this object from the axis of symmetry."""

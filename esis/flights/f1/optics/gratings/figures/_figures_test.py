@@ -95,7 +95,7 @@ def test_figure_measurement_axes() -> None:
     )
     figure = _figures.figure_measurement(numbers, _aperture())
     assert figure.outputs.axes == ("d", "c", "grating_x", "grating_y")
-    assert figure.outputs.shape == dict(d=1, c=2, grating_x=452, grating_y=459)
+    assert figure.outputs.shape == dict(d=1, c=2, grating_x=452, grating_y=463)
 
     each = _figures.figure_measurement(
         na.ScalarArray(np.array(["UBO-16-014", "UBO-16-019"]), axes="c"),

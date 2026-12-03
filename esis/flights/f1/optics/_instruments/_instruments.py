@@ -143,8 +143,6 @@ def design_full(
 
     radius_grating = 597.830 * u.mm
     error_radius_grating = 0.4 * u.percent
-    width_grating_border = 2 * u.mm
-    width_grating_border_inner = 4.58 * u.mm
     var_grating_z_single = np.square(2.5e-5 * u.m)
     var_grating_z_systematic = np.square(5e-6 * u.m)
     var_grating_z = var_grating_z_single / 3 + var_grating_z_systematic
@@ -181,12 +179,15 @@ def design_full(
         slope_error=3 * u.urad,
         roughness=4 * u.nm,
         microroughness=1 * u.nm,
-        num_folds=num_folds,
-        halfwidth_inner=13.02 * u.mm - width_grating_border_inner,
-        halfwidth_outer=10.49 * u.mm - width_grating_border,
-        width_border=width_grating_border,
-        width_border_inner=width_grating_border_inner,
-        clearance=1.25 * u.mm,
+        # the outline of the substrate and of its clear aperture, from the
+        # grating drawing, whose sides are 45.34 degrees apart rather than the
+        # 45 degrees of the eightfold symmetry
+        width_edge_inner=3.70 * u.mm,
+        width_edge_outer=23.34 * u.mm,
+        distance_edge_inner=13.02 * u.mm,
+        distance_edge_outer=10.49 * u.mm,
+        width_border=2 * u.mm,
+        width_border_inner=4.58 * u.mm,
         distance_radial=2.074999998438000e1 * u.mm,
         azimuth=angle_channel.copy(),
         translation=na.Cartesian3dVectorArray(
