@@ -173,8 +173,9 @@ class AbstractGrating(
         """Represent this object as an :mod:`optika` surface."""
         angle_aperture = self.angle_aperture
         # The sides of the clear aperture are parallel to those of the
-        # substrate and `width_border` inside them, so its apex is that much
-        # further out along the bisector.
+        # substrate and `width_border` inside them, so its apex is
+        # `width_border / sin(angle_aperture / 2)` further out along the
+        # bisector.
         offset_mechanical = self.distance_apex
         offset_clear = offset_mechanical - self.width_border / np.sin(
             angle_aperture / 2

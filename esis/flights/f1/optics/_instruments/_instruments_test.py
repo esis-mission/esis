@@ -85,6 +85,25 @@ def test_design_full_grating_outline() -> None:
     assert np.allclose(clear.x.max(), (10.49 - 2) * u.mm)
 
 
+def test_design_full_grating_clearance() -> None:
+    """
+    Check that the substrates of neighboring gratings do not touch.
+
+    Every corner of a substrate is more than 1 mm from the plane between its
+    channel and the next, so neighboring substrates are more than 2 mm apart.
+    """
+    result = esis.flights.f1.optics.design_full(num_distribution=0)
+    grating = result.grating
+    aperture = grating.surface.aperture_mechanical
+    corners = aperture.transformation(aperture.vertices)
+    # the corners relative to the axis of symmetry, in the plane of the grating
+    x = grating.distance_radial + corners.x
+    y = abs(corners.y)
+    angle = 180 * u.deg / result.primary_mirror.num_folds
+    distance = x * np.sin(angle) - y * np.cos(angle)
+    assert np.all(distance > 1 * u.mm)
+
+
 @pytest.mark.parametrize("num_distribution", [0, 11])
 def test_design(num_distribution: int):
     result = esis.flights.f1.optics.design(
