@@ -107,10 +107,55 @@ class AbstractGrating(
         r"""
         The angle of the grating's aperture.
 
-        This is equal to :math:`2 \pi / n` radians, where :math:`n` is the
-        order of the rotational symmetry of the optical system.
+        If :attr:`width_edge_inner` and :attr:`width_edge_outer` are given,
+        this is the angle between the sides of the substrate they imply.
+        Otherwise, this is equal to :math:`2 \pi / n` radians, where :math:`n`
+        is the order of the rotational symmetry of the optical system.
         """
-        return (360 * u.deg) / self.num_folds
+        width_edge_inner = self.width_edge_inner
+        width_edge_outer = self.width_edge_outer
+        if width_edge_inner is None or width_edge_outer is None:
+            return (360 * u.deg) / self.num_folds
+        height = self.height_mechanical
+        slope = (width_edge_outer - width_edge_inner) / (2 * height)
+        return (2 * np.arctan(slope)).to(u.deg)
+
+    @property
+    def height_mechanical(self) -> u.Quantity | na.AbstractScalar:
+        """
+        The length of the substrate from its narrow edge to its wide edge.
+
+        This is the sum of the clear aperture's extent on either side of the
+        vertex and the borders on the narrow and wide edges.
+        """
+        return (
+            self.width_border_inner
+            + self.halfwidth_inner
+            + self.halfwidth_outer
+            + self.width_border
+        )
+
+    @property
+    def distance_apex(self) -> u.Quantity | na.AbstractScalar:
+        """
+        The distance from the vertex to the apex of the sides of the substrate.
+
+        The two sides of the substrate, extended past its narrow edge, meet at
+        this point, which lies on the inner side of the vertex.
+        If :attr:`width_edge_inner` and :attr:`width_edge_outer` are given,
+        it is where those widths place it.
+        Otherwise, the sides are each :attr:`clearance` from a plane through
+        the axis of symmetry at the edge of this channel's wedge.
+        """
+        angle = self.angle_aperture / 2
+        width_edge_inner = self.width_edge_inner
+        if width_edge_inner is None or self.width_edge_outer is None:
+            return self.distance_radial - self.clearance / np.sin(angle)
+        return (
+            self.width_border_inner
+            + self.halfwidth_inner
+            + width_edge_inner / 2 / np.tan(angle)
+        )
 
     @property
     @abc.abstractmethod
@@ -135,7 +180,33 @@ class AbstractGrating(
     @property
     @abc.abstractmethod
     def clearance(self) -> u.Quantity | na.AbstractScalar:
-        """The minimum distance between adjacent physical gratings."""
+        """
+        The minimum distance between adjacent physical gratings.
+
+        This sets the sides of the substrate only if :attr:`width_edge_inner`
+        or :attr:`width_edge_outer` is not given.
+        """
+
+    @property
+    @abc.abstractmethod
+    def width_edge_inner(self) -> None | u.Quantity | na.AbstractScalar:
+        """
+        The width of the substrate along its narrow edge.
+
+        If this and :attr:`width_edge_outer` are given, they set the sides of
+        the substrate, as a drawing of it does.
+        Otherwise, the sides are set by :attr:`num_folds` and
+        :attr:`clearance`.
+        """
+
+    @property
+    @abc.abstractmethod
+    def width_edge_outer(self) -> None | u.Quantity | na.AbstractScalar:
+        """
+        The width of the substrate along its wide edge.
+
+        See :attr:`width_edge_inner`.
+        """
 
     @property
     def transformation(self) -> na.transformations.AbstractTransformation:
@@ -150,11 +221,11 @@ class AbstractGrating(
         halfwidth_outer = self.halfwidth_outer
         width_border = self.width_border
         width_border_inner = self.width_border_inner
-        clearance = self.clearance / np.sin(angle_aperture / 2)
-        distance_radial = self.distance_radial
-        side_border_x = width_border / np.sin(angle_aperture / 2) + clearance
-        offset_clear = distance_radial - side_border_x
-        offset_mechanical = distance_radial - clearance
+        # The sides of the clear aperture are parallel to those of the
+        # substrate and `width_border` inside them, so its apex is that much
+        # further out along the bisector.
+        offset_mechanical = self.distance_apex
+        offset_clear = offset_mechanical - width_border / np.sin(angle_aperture / 2)
         return optika.surfaces.Surface(
             name="grating",
             sag=self.sag,
@@ -264,4 +335,16 @@ class Grating(
     """
     The RMS microroughness of this grating, over the periods of the
     ``parameters_microroughness`` of :attr:`sag`.
+    """
+
+    width_edge_inner: None | u.Quantity | na.AbstractScalar = None
+    """
+    The width of the substrate along its narrow edge, or :obj:`None` to set
+    the sides of the substrate from :attr:`num_folds` and :attr:`clearance`.
+    """
+
+    width_edge_outer: None | u.Quantity | na.AbstractScalar = None
+    """
+    The width of the substrate along its wide edge, or :obj:`None` to set
+    the sides of the substrate from :attr:`num_folds` and :attr:`clearance`.
     """

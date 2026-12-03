@@ -1,4 +1,5 @@
 import pytest
+import numpy as np
 import astropy.units as u
 import named_arrays as na
 import optika
@@ -144,11 +145,77 @@ class AbstractTestAbstractGrating(
         assert isinstance(na.as_named_array(result), na.AbstractScalar)
         assert na.unit_normalized(result).is_equivalent(u.mm)
 
+    def test_width_edge_inner(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ):
+        result = a.width_edge_inner
+        if result is not None:
+            assert na.unit_normalized(result).is_equivalent(u.mm)
+
+    def test_width_edge_outer(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ):
+        result = a.width_edge_outer
+        if result is not None:
+            assert na.unit_normalized(result).is_equivalent(u.mm)
+
+    def test_height_mechanical(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ):
+        result = a.height_mechanical
+        assert na.unit_normalized(result).is_equivalent(u.mm)
+        assert np.all(result > 0 * u.mm)
+
+    def test_distance_apex(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ):
+        result = a.distance_apex
+        assert na.unit_normalized(result).is_equivalent(u.mm)
+
     def test_surface(
         self,
         a: esis.optics.abc.AbstractGrating,
     ):
         assert isinstance(a.surface, optika.surfaces.AbstractSurface)
+
+    def test_surface_edges(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ):
+        """
+        Check the substrate against the clear aperture and its edge widths.
+
+        The substrate spans the borders around the clear aperture, and if its
+        edge widths are given, the substrate has them.
+        """
+        surface = a.surface
+        clear = surface.aperture
+        mech = surface.aperture_mechanical
+        clear = na.nominal(clear.transformation(clear.vertices))
+        mech = na.nominal(mech.transformation(mech.vertices))
+
+        assert np.allclose(mech.x.max(), clear.x.max() + a.width_border)
+        assert np.allclose(mech.x.min(), clear.x.min() - a.width_border_inner)
+
+        # the sides of the clear aperture are `width_border` inside the sides
+        # of the substrate
+        angle = a.angle_aperture / 2
+        x = clear.x.max()
+        y_mech = (x + a.distance_apex) * np.tan(angle)
+        y_clear = y_mech - a.width_border / np.cos(angle)
+        assert np.allclose(clear.y.max(), y_clear)
+
+        if a.width_edge_inner is not None and a.width_edge_outer is not None:
+            width = 2 * mech.y.max()
+            assert np.allclose(width, a.width_edge_outer)
+            # the narrow corners are the vertices nearest the apex
+            r = np.sqrt(np.square(mech.x + a.distance_apex) + np.square(mech.y))
+            width_inner = 2 * r.min() * np.sin(angle)
+            assert np.allclose(width_inner, a.width_edge_inner)
 
 
 @pytest.mark.parametrize(
@@ -175,7 +242,25 @@ class AbstractTestAbstractGrating(
             slope_error=3 * u.urad,
             roughness=4 * u.nm,
             microroughness=1 * u.nm,
-        )
+        ),
+        esis.optics.Grating(
+            sag=optika.sags.SphericalSag(-924 * u.mm),
+            material=optika.materials.Mirror(),
+            rulings=optika.rulings.SawtoothRulings(
+                spacing=1800 / u.mm,
+                depth=10 * u.nm,
+                diffraction_order=-1,
+            ),
+            num_folds=8,
+            halfwidth_inner=8.44 * u.mm,
+            halfwidth_outer=8.49 * u.mm,
+            width_border=2 * u.mm,
+            width_border_inner=4.58 * u.mm,
+            clearance=1.25 * u.mm,
+            distance_radial=20.75 * u.mm,
+            width_edge_inner=3.70 * u.mm,
+            width_edge_outer=23.34 * u.mm,
+        ),
     ],
 )
 class TestGrating(

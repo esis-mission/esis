@@ -64,6 +64,14 @@ def _blaze_rulings(grating: esis.optics.Grating) -> None:
     )
 
 
+thickness_grating = 10 * u.mm
+"""
+The thickness of the ESIS-II grating substrates, from the grating drawing.
+
+The outline of the substrates is the same as that of the ESIS-I gratings.
+"""
+
+
 def design_proposed(
     grid: None | optika.vectors.ObjectVectorArray = None,
     axis_channel: str = "channel",
@@ -174,7 +182,9 @@ def design_proposed(
     sensor.translation.z = sensor.translation.z + dz
 
     result.primary_mirror.material = materials.multilayer_SiSc()
-    result.grating.material = materials.multilayer_SiSc()
+    result.grating.material = materials.multilayer_SiSc(
+        thickness_substrate=thickness_grating,
+    )
 
     _rulings_quoted(result.grating)
 
@@ -361,7 +371,9 @@ def design_guess(
     )
 
     result.primary_mirror.material = materials.multilayer_SiSc()
-    result.grating.material = materials.multilayer_SiSc()
+    result.grating.material = materials.multilayer_SiSc(
+        thickness_substrate=thickness_grating,
+    )
 
     w1 = wavelength_Ne_VII
     w2 = wavelength_Si_XII

@@ -186,6 +186,12 @@ def design_full(
         halfwidth_outer=10.49 * u.mm - width_grating_border,
         width_border=width_grating_border,
         width_border_inner=width_grating_border_inner,
+        # The grating drawing gives the widths of the edges of the substrate,
+        # which put its sides 45.34 degrees apart rather than the 45 degrees
+        # of the eightfold symmetry, so they set the sides instead of the
+        # symmetry and the clearance between gratings.
+        width_edge_inner=3.70 * u.mm,
+        width_edge_outer=23.34 * u.mm,
         clearance=1.25 * u.mm,
         distance_radial=2.074999998438000e1 * u.mm,
         azimuth=angle_channel.copy(),
