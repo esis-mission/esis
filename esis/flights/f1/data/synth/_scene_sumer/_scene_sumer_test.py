@@ -232,7 +232,12 @@ class _Observation:
 
     def __init__(self) -> None:
         """Start with no corrections made and no arguments kept."""
-        self.calls = {"remove_stripes": 0, "remove_drift": 0, "remove_tilt": 0}
+        self.calls = {
+            "remove_stripes": 0,
+            "remove_drift": 0,
+            "remove_trend": 0,
+            "remove_tilt": 0,
+        }
         self.arguments = dict()
 
     def remove_bad_steps(self) -> "_Observation":
@@ -251,6 +256,11 @@ class _Observation:
     def remove_drift(self) -> "_Observation":
         """Count the call and return the observation as it is."""
         self.calls["remove_drift"] += 1
+        return self
+
+    def remove_trend(self) -> "_Observation":
+        """Count the call and return the observation as it is."""
+        self.calls["remove_trend"] += 1
         return self
 
     def remove_tilt(self) -> "_Observation":
@@ -356,6 +366,7 @@ def test_scene_sumer_named(stand_in: _Observation, name: None | str) -> None:
     argnames="column,method",
     argvalues=[
         ("polar", "remove_stripes"),
+        ("tilt", "remove_trend"),
         ("tilt", "remove_tilt"),
     ],
 )
@@ -385,7 +396,7 @@ def test_scene_sumer_defaults(
     expected: bool,
 ) -> None:
     """
-    The stripes and the tilt are removed by default where the table says.
+    The stripes, trend, and tilt are removed by default where the table says.
 
     They are removed from the passes whose column of the table marks them,
     whatever the stop, and not if the start names no pass,
