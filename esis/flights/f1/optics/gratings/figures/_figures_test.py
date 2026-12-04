@@ -71,7 +71,10 @@ def test_figure_measurement() -> None:
     assert x.min() <= corners[:, 0].min() < x.min() + spacing.to_value(u.mm)
     assert x.max() - spacing.to_value(u.mm) < corners[:, 0].max() <= x.max()
 
-    inside = distance <= -_figures._width_edge.to_value(u.mm)
+    # the maps are cut to the edges fitted to the interferograms, which may be
+    # a little outside those of the clear aperture
+    slack = 2 * spacing
+    inside = distance <= -(_figures._width_edge - slack).to_value(u.mm)
     measured = np.isfinite(height.ndarray)
     assert np.all(measured <= inside)
     fraction = measured.sum(axis=(1, 2)) / inside.sum()
@@ -183,7 +186,10 @@ _spacing = 0.0376
 """The size of the pixels of the synthetic interferograms, in millimeters."""
 
 
-def _interferogram(params: tuple[float, float, float]) -> np.ndarray:
+def _interferogram(
+    params: tuple[float, float, float],
+    corners: None | np.ndarray = None,
+) -> np.ndarray:
     """
     Return a synthetic interferogram.
 
@@ -194,8 +200,12 @@ def _interferogram(params: tuple[float, float, float]) -> np.ndarray:
     params
         The column and the row of the origin of the grating, and the angle,
         in radians, by which the grating is turned.
+    corners
+        The corners of the trapezoid, in millimeters, in order around it.
+        By default, those of the clear aperture.
     """
-    corners = _corners()
+    if corners is None:
+        corners = _corners()
     spacing = _spacing
     shape = (1004, 999)
     row, column = np.indices(shape)
@@ -215,13 +225,22 @@ def _interferogram(params: tuple[float, float, float]) -> np.ndarray:
     return scipy.ndimage.gaussian_filter(intensity, 1)
 
 
+_params = [
+    (500.0, 480.0, 0.0),
+    (463.25, 517.75, np.deg2rad(2.3)),
+    (540.5, 455.5, np.deg2rad(-1.4)),
+]
+"""
+Where the grating is in each synthetic interferogram.
+
+The column and the row of its origin, and the angle, in radians, by which it
+is turned.
+"""
+
+
 @pytest.mark.parametrize(
     argnames="params",
-    argvalues=[
-        (500.0, 480.0, 0.0),
-        (463.25, 517.75, np.deg2rad(2.3)),
-        (540.5, 455.5, np.deg2rad(-1.4)),
-    ],
+    argvalues=_params,
 )
 def test_register(params: tuple[float, float, float]) -> None:
     """
@@ -240,3 +259,41 @@ def test_register_failed(monkeypatch: pytest.MonkeyPatch) -> None:
     intensity = _interferogram((500.0, 480.0, 0.0))
     with pytest.raises(RuntimeError, match="not found"):
         _figures._register(intensity, _corners(), _spacing)
+
+
+def _corners_moved() -> np.ndarray:
+    """
+    Return the corners of a trapezoid a little unlike the clear aperture.
+
+    Its sides lean in toward its wide edge, by different amounts, and its wide
+    edge is moved in and turned.
+    """
+    result = _corners()
+    result[1] += [-0.08, -0.3]
+    result[2] += [-0.15, 0.05]
+    return result
+
+
+def test_fit_outline() -> None:
+    """
+    The edges of a trapezoid unlike the clear aperture are found.
+
+    Its corners are found to within a hundredth of a millimeter, about a
+    quarter of a pixel.
+    """
+    corners = _corners_moved()
+    interferograms = [
+        (_interferogram(params, corners), _spacing, np.array(params))
+        for params in _params
+    ]
+    result = _figures._fit_outline(interferograms, _corners())
+    assert np.allclose(result, corners, rtol=0, atol=0.01)
+
+
+def test_fit_outline_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fit which runs out of iterations has not found the edges."""
+    monkeypatch.setattr(_figures, "_iterations_max", 1)
+    params = _params[0]
+    interferograms = [(_interferogram(params), _spacing, np.array(params))]
+    with pytest.raises(RuntimeError, match="edges of the clear aperture"):
+        _figures._fit_outline(interferograms, _corners())

@@ -108,14 +108,21 @@ def figure_measurement(
         is subtracted here, smoothed by a Gaussian :data:`_width_reference`
         wide.
         Half of the difference is the height of the surface.
-    #.  The clear aperture of the grating is a bright trapezoid in the
-        interferogram saved with each map, and the grating moved and turned a
-        little between its measurements.
+    #.  The clear aperture of the grating is a trapezoid whose edges stand
+        out in the interferogram saved with each map, and the grating moved
+        and turned a little between its measurements.
         ``aperture`` is fitted to the edges of the trapezoid, with the size of
         the pixels which the software saved with the map, and the map is
         interpolated onto a grid in the coordinates of the grating, spaced
         like the pixels of the first of the three maps.
-    #.  The map is cut to ``aperture``, less a border :data:`_width_edge`
+    #.  The edges of the trapezoid are not quite where ``aperture`` puts
+        them, since the coated area of a grating need not match the clear
+        aperture of its drawing exactly.
+        So each edge of ``aperture`` is then fitted on its own, as a straight
+        line, to the three interferograms of the grating at once, since in
+        any one of them the fit can catch on the fringes which ring along the
+        inside of the edge.
+    #.  The map is cut to the fitted edges, less a border :data:`_width_edge`
         wide, where the ruled area of the grating meets the border of its
         blank.
     #.  Piston, tilt, and power are removed from each map, since they are
@@ -143,6 +150,7 @@ def figure_measurement(
     aperture
         The clear aperture of the gratings, in the coordinates of their
         surfaces, which must be convex and the same for every grating.
+        Its edges are fitted again to the interferograms of each grating.
     axis_x
         The name of the logical axis along :math:`x`, from the inner edge of
         the clear aperture to its outer edge.
@@ -310,12 +318,20 @@ def _figure_measurement(
     x = _axis(corners[:, 0], spacing)
     y = _axis(corners[:, 1], spacing)
     x_grid, y_grid = np.meshgrid(x, y, indexing="ij")
-    inside = _distance(corners, x_grid, y_grid) <= -width_edge
 
-    maps = []
+    heights = []
+    interferograms = []
     for path in paths:
         height, intensity, spacing_path = _height(path, width_reference)
         params = _register(intensity, corners, spacing_path)
+        heights.append(height)
+        interferograms.append((intensity, spacing_path, params))
+
+    outline = _fit_outline(interferograms, corners)
+    inside = _distance(outline, x_grid, y_grid) <= -width_edge
+
+    maps = []
+    for height, (_, spacing_path, params) in zip(heights, interferograms):
         column, row = _pixel(params, spacing_path, x_grid, y_grid)
         sampled = scipy.ndimage.map_coordinates(
             input=height,
@@ -447,32 +463,65 @@ def _distance(
     center = corners.mean(axis=0)
     result = np.full(np.shape(x), -np.inf)
     for a, b in zip(corners, np.roll(corners, -1, axis=0)):
-        tangent = (b - a) / np.linalg.norm(b - a)
-        normal = np.array([tangent[1], -tangent[0]])
-        if np.dot(center - a, normal) > 0:
-            normal = -normal
+        normal = _normal(a, b, center)
         result = np.maximum(result, (x - a[0]) * normal[0] + (y - a[1]) * normal[1])
     return result
+
+
+def _normal(
+    a: np.ndarray,
+    b: np.ndarray,
+    center: np.ndarray,
+) -> np.ndarray:
+    """
+    Return the unit normal of an edge of a convex polygon, pointing out of it.
+
+    Parameters
+    ----------
+    a
+        The corner at which the edge starts.
+    b
+        The corner at which the edge ends.
+    center
+        A point inside the polygon.
+    """
+    tangent = (b - a) / np.linalg.norm(b - a)
+    normal = np.array([tangent[1], -tangent[0]])
+    if np.dot(center - a, normal) > 0:
+        normal = -normal
+    return normal
+
+
+def _edge(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """
+    Points spread along an edge, short of its ends.
+
+    The ends are left out because there the edges of the trapezoid in the
+    interferogram are rounded off.
+
+    Parameters
+    ----------
+    a
+        The corner at which the edge starts.
+    b
+        The corner at which the edge ends.
+    """
+    t = (np.arange(_num_edge)[:, np.newaxis] + 0.5) / _num_edge
+    t = 0.05 + 0.9 * t
+    return a + t * (b - a)
 
 
 def _edges(corners: np.ndarray) -> np.ndarray:
     """
     Points spread along each edge of a polygon, short of its corners.
 
-    The corners are left out because there the edges of the trapezoid in the
-    interferogram are rounded off.
-
     Parameters
     ----------
     corners
         The corners of the polygon, in order around it.
     """
-    t = (np.arange(_num_edge)[:, np.newaxis] + 0.5) / _num_edge
-    t = 0.05 + 0.9 * t
-    result = []
-    for a, b in zip(corners, np.roll(corners, -1, axis=0)):
-        result.append(a + t * (b - a))
-    return np.concatenate(result)
+    pairs = zip(corners, np.roll(corners, -1, axis=0))
+    return np.concatenate([_edge(a, b) for a, b in pairs])
 
 
 def _pixel(
@@ -523,6 +572,61 @@ def _gradient(intensity: np.ndarray, sigma: float) -> np.ndarray:
         sigma=sigma,
     )
     return result / result.mean()
+
+
+def _coefficients(intensity: np.ndarray, sigma: float) -> np.ndarray:
+    """
+    Return the cubic spline coefficients of :func:`_gradient`.
+
+    The edges are interpolated with cubic splines, since linear interpolation
+    peaks only on the pixels themselves, which pulls an edge along a row or a
+    column of the pixels onto one of them.
+
+    Parameters
+    ----------
+    intensity
+        The interferogram.
+    sigma
+        The width of the Gaussian which smooths it, in pixels.
+    """
+    return scipy.ndimage.spline_filter(
+        input=_gradient(intensity, sigma),
+        order=3,
+        mode="nearest",
+    )
+
+
+def _mean_edge(
+    coefficients: np.ndarray,
+    params: np.ndarray,
+    spacing: float,
+    points: np.ndarray,
+) -> float:
+    """
+    Return the mean of the edges of an interferogram at points on the grating.
+
+    Parameters
+    ----------
+    coefficients
+        The output of :func:`_coefficients`.
+    params
+        The column and the row of the origin of the grating, and the angle,
+        in radians, by which the grating is turned in the interferogram.
+    spacing
+        The size of the pixels.
+    points
+        The :math:`x` and :math:`y` coordinates of each point, along the last
+        axis.
+    """
+    column, row = _pixel(params, spacing, points[:, 0], points[:, 1])
+    edge = scipy.ndimage.map_coordinates(
+        input=coefficients,
+        coordinates=[row, column],
+        order=3,
+        mode="nearest",
+        prefilter=False,
+    )
+    return edge.mean()
 
 
 def _register(
@@ -582,25 +686,10 @@ def _register(
             params = np.array([index_max[1], index_max[0], angle], dtype=float)
 
     for sigma in _sigma_fit:
-        # The edges are interpolated with cubic splines, since linear
-        # interpolation peaks only on the pixels themselves, which pulls an
-        # edge along a row or a column of the pixels onto one of them.
-        coefficients = scipy.ndimage.spline_filter(
-            input=_gradient(intensity, sigma),
-            order=3,
-            mode="nearest",
-        )
+        coefficients = _coefficients(intensity, sigma)
 
         def merit(p: np.ndarray, coefficients: np.ndarray = coefficients) -> float:
-            column, row = _pixel(p, spacing, points[:, 0], points[:, 1])
-            edge = scipy.ndimage.map_coordinates(
-                input=coefficients,
-                coordinates=[row, column],
-                order=3,
-                mode="nearest",
-                prefilter=False,
-            )
-            return -edge.mean()
+            return -_mean_edge(coefficients, p, spacing, points)
 
         step = np.array([2, 2, np.deg2rad(0.5)])
         fit = scipy.optimize.minimize(
@@ -619,6 +708,122 @@ def _register(
         params = fit.x
 
     return params
+
+
+def _moved(
+    a: np.ndarray,
+    b: np.ndarray,
+    normal: np.ndarray,
+    shift: float,
+    angle: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Move an edge along its normal, and turn it about its middle.
+
+    Parameters
+    ----------
+    a
+        The corner at which the edge starts.
+    b
+        The corner at which the edge ends.
+    normal
+        The unit normal of the edge.
+    shift
+        How far the edge is moved along ``normal``.
+    angle
+        The angle, in radians, by which the edge is turned toward ``normal``.
+
+    Returns
+    -------
+    The ends of the moved edge.
+    """
+    middle = (a + b) / 2 + shift * normal
+    along = np.cos(angle) * (b - a) + np.sin(angle) * np.linalg.norm(b - a) * normal
+    return middle - along / 2, middle + along / 2
+
+
+def _fit_outline(
+    interferograms: list[tuple[np.ndarray, float, np.ndarray]],
+    corners: np.ndarray,
+) -> np.ndarray:
+    """
+    Fit each edge of the clear aperture to several interferograms at once.
+
+    Each edge is moved along its normal and turned about its middle, as a
+    straight line, to maximize the mean of the edges of the interferograms
+    along it, on the interferograms smoothed less and less.
+    In any one interferogram, the fit can catch on the fringes which ring
+    along the inside of the edge, but they fall differently in each.
+
+    Parameters
+    ----------
+    interferograms
+        Each interferogram, the size of its pixels, and the column and the
+        row of the origin of the grating and the angle by which it is turned
+        in the interferogram, as :func:`_register` found them.
+    corners
+        The corners of the clear aperture, in order around it.
+
+    Returns
+    -------
+    The corners where the fitted edges meet, in the same order.
+
+    Raises
+    ------
+    RuntimeError
+        If the fit does not converge.
+    """
+    center = corners.mean(axis=0)
+    edges = [
+        (a, b, _normal(a, b, center))
+        for a, b in zip(corners, np.roll(corners, -1, axis=0))
+    ]
+    lines = np.zeros((len(edges), 2))
+
+    for sigma in _sigma_fit:
+        coefficients = [_coefficients(i, sigma) for i, _, _ in interferograms]
+        for index, (a, b, normal) in enumerate(edges):
+
+            def merit(
+                p: np.ndarray,
+                a: np.ndarray = a,
+                b: np.ndarray = b,
+                normal: np.ndarray = normal,
+                coefficients: list[np.ndarray] = coefficients,
+            ) -> float:
+                points = _edge(*_moved(a, b, normal, p[0], p[1]))
+                edge = [
+                    _mean_edge(c, params, spacing, points)
+                    for c, (_, spacing, params) in zip(coefficients, interferograms)
+                ]
+                return -np.mean(edge)
+
+            # Two pixels, and half a degree.
+            step = np.array([2 * interferograms[0][1], np.deg2rad(0.5)])
+            x0 = lines[index]
+            fit = scipy.optimize.minimize(
+                fun=merit,
+                x0=x0,
+                method="Nelder-Mead",
+                options={
+                    "initial_simplex": np.vstack([x0, x0 + np.diag(step)]),
+                    "xatol": 1e-4,
+                    "fatol": 1e-9,
+                    "maxiter": _iterations_max,
+                },
+            )
+            if not fit.success:
+                raise RuntimeError(
+                    f"the edges of the clear aperture were not found: {fit.message}"
+                )
+            lines[index] = fit.x
+
+    moved = [_moved(a, b, normal, *p) for (a, b, normal), p in zip(edges, lines)]
+    result = []
+    for (a1, b1), (a2, b2) in zip(moved[-1:] + moved[:-1], moved):
+        s, _ = np.linalg.solve(np.stack([b1 - a1, a2 - b2], axis=-1), a2 - a1)
+        result.append(a1 + s * (b1 - a1))
+    return np.array(result)
 
 
 def _remove(
