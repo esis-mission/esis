@@ -11,16 +11,18 @@ from esis import _caching
 from ... import _metrology
 
 __all__ = [
+    "aperture_measurement",
     "figure_measurement",
 ]
 
 _packages = ("esis", "numpy", "scipy", "h5py")
 """
-The packages which work out :func:`_figure_measurement`.
+The packages which work out :func:`_figure_measurement` and
+:func:`_aperture_measurement`.
 
 This one is among them, since :mod:`joblib` keys the cache on the source of
-:func:`_figure_measurement` but not on the source of the functions it calls,
-which a new version of this package can change.
+each function but not on the source of the functions it calls, which a new
+version of this package can change.
 """
 
 _width_reference = 1 * u.mm
@@ -81,6 +83,116 @@ _iterations_max = 4000
 """The most iterations each fit of the clear aperture may take."""
 
 
+def aperture_measurement(
+    manufacturing_number: na.AbstractScalar,
+    aperture: optika.apertures.AbstractPolygonalAperture,
+    axis_vertex: str = "vertex",
+) -> na.Cartesian2dVectorArray:
+    """
+    Load the clear aperture of each grating which flew, from its interferograms.
+
+    The clear aperture of each grating is a trapezoid whose edges stand out in
+    the interferograms saved with the maps of :func:`figure_measurement`, and
+    the grating moved and turned a little between its three measurements.
+
+    #.  ``aperture`` is fitted to the edges of the trapezoid in each
+        interferogram, with the size of the pixels which the software of the
+        interferometer saved with it.
+    #.  The edges of the trapezoid are not quite where ``aperture`` puts
+        them, since the coated area of a grating need not match the clear
+        aperture of its drawing exactly.
+        So each edge of ``aperture`` is then fitted on its own, as a straight
+        line, to the three interferograms of the grating at once, since in
+        any one of them the fit can catch on the fringes which ring along the
+        inside of the edge.
+
+    The clear aperture is where the fitted edges meet, in the coordinates in
+    which ``aperture`` was fitted, those of the surface of the grating.
+    ``aperture`` is symmetric about the :math:`x` axis, so the fit cannot tell
+    which way the grating faced the interferometer about it, and the clear
+    aperture is placed as the interferometer saw the grating, as the maps of
+    :func:`figure_measurement` are.
+
+    Parameters
+    ----------
+    manufacturing_number
+        The number of the blank of each grating, such as ``"UBO-16-024"``,
+        each of which must have been measured.
+        The result has the axes of this array, as well as ``axis_vertex``.
+    aperture
+        The clear aperture of the gratings in their drawing, in the
+        coordinates of their surfaces, which must be convex and the same for
+        every grating.
+    axis_vertex
+        The name of the logical axis along the vertices, which are in the
+        order of those of ``aperture``.
+
+    Examples
+    --------
+    Plot the clear aperture of each grating over that of the drawing.
+
+    .. jupyter-execute::
+
+        import matplotlib.pyplot as plt
+        import numpy as np
+        import astropy.units as u
+        import named_arrays as na
+        import esis
+
+        numbers = na.ScalarArray(
+            ndarray=np.array(["UBO-16-024", "UBO-16-017", "UBO-16-019", "UBO-16-014"]),
+            axes="channel",
+        )
+        design = esis.flights.f1.optics.design(num_distribution=0)
+        aperture = design.grating.surface.aperture
+        vertices = esis.flights.f1.optics.gratings.figures.aperture_measurement(
+            manufacturing_number=numbers,
+            aperture=aperture,
+        )
+        drawing = aperture.transformation(aperture.vertices)
+
+        fig, ax = plt.subplots(constrained_layout=True)
+        ax.fill(
+            drawing.y.ndarray.to_value(u.mm),
+            drawing.x.ndarray.to_value(u.mm),
+            fill=False,
+            color="black",
+            label="drawing",
+        )
+        for index, number in enumerate(numbers.ndarray):
+            v = vertices[dict(channel=index)]
+            ax.fill(
+                v.y.ndarray.to_value(u.mm),
+                v.x.ndarray.to_value(u.mm),
+                fill=False,
+                color=f"C{index}",
+                label=number,
+            )
+        ax.set_aspect("equal")
+        ax.set_xlabel("$y$ (mm)")
+        ax.set_ylabel("$x$ (mm)")
+        ax.legend()
+    """
+    corners = _corners_of(aperture)
+    numbers = na.as_named_array(manufacturing_number)
+    outlines = []
+    for number in numbers.ndarray.flat:
+        outline, _ = _aperture_measurement(
+            number=str(number),
+            corners=corners,
+            known_hash=_metrology._hash,
+            versions=_caching.versions(*_packages),
+        )
+        outlines.append(outline)
+    outlines = np.stack(outlines).reshape(numbers.ndarray.shape + (len(corners), 2))
+
+    axes = numbers.axes + (axis_vertex,)
+    return na.Cartesian2dVectorArray(
+        x=na.ScalarArray(outlines[..., 0] * u.mm, axes=axes),
+        y=na.ScalarArray(outlines[..., 1] * u.mm, axes=axes),
+    )
+
+
 def figure_measurement(
     manufacturing_number: na.AbstractScalar,
     aperture: optika.apertures.AbstractPolygonalAperture,
@@ -108,21 +220,13 @@ def figure_measurement(
         is subtracted here, smoothed by a Gaussian :data:`_width_reference`
         wide.
         Half of the difference is the height of the surface.
-    #.  The clear aperture of the grating is a trapezoid whose edges stand
-        out in the interferogram saved with each map, and the grating moved
-        and turned a little between its measurements.
-        ``aperture`` is fitted to the edges of the trapezoid, with the size of
-        the pixels which the software saved with the map, and the map is
-        interpolated onto a grid in the coordinates of the grating, spaced
-        like the pixels of the first of the three maps.
-    #.  The edges of the trapezoid are not quite where ``aperture`` puts
-        them, since the coated area of a grating need not match the clear
-        aperture of its drawing exactly.
-        So each edge of ``aperture`` is then fitted on its own, as a straight
-        line, to the three interferograms of the grating at once, since in
-        any one of them the fit can catch on the fringes which ring along the
-        inside of the edge.
-    #.  The map is cut to the fitted edges, less a border :data:`_width_edge`
+    #.  The grating moved and turned a little between its measurements.
+        It is found in the interferogram saved with each map, as
+        :func:`aperture_measurement` describes, and the map is interpolated
+        onto a grid in the coordinates of the grating, spaced like the pixels
+        of the first of the three maps.
+    #.  The map is cut to the clear aperture which
+        :func:`aperture_measurement` finds, less a border :data:`_width_edge`
         wide, where the ruled area of the grating meets the border of its
         blank.
     #.  Piston, tilt, and power are removed from each map, since they are
@@ -144,13 +248,14 @@ def figure_measurement(
     Parameters
     ----------
     manufacturing_number
-        The number of the blank of each grating, such as ``"UBO-16-024"``.
+        The number of the blank of each grating, such as ``"UBO-16-024"``,
+        each of which must have been measured.
         The result has the axes of this array, as well as ``axis_x`` and
         ``axis_y``.
     aperture
-        The clear aperture of the gratings, in the coordinates of their
-        surfaces, which must be convex and the same for every grating.
-        Its edges are fitted again to the interferograms of each grating.
+        The clear aperture of the gratings in their drawing, in the
+        coordinates of their surfaces, which must be convex and the same for
+        every grating.
     axis_x
         The name of the logical axis along :math:`x`, from the inner edge of
         the clear aperture to its outer edge.
@@ -161,11 +266,6 @@ def figure_measurement(
         The default is :data:`_period_cutoff`, and zero leaves the mean of the
         maps unfiltered.
 
-    Raises
-    ------
-    ValueError
-        If the clear aperture differs from one grating to another, or if
-        there is no measurement of one of the gratings.
 
     Examples
     --------
@@ -179,9 +279,10 @@ def figure_measurement(
         import esis
 
         grating = esis.flights.f1.optics.as_built_unfocused().grating
+        design = esis.flights.f1.optics.design(num_distribution=0).grating
         figure = esis.flights.f1.optics.gratings.figures.figure_measurement(
             manufacturing_number=grating.manufacturing_number,
-            aperture=grating.surface.aperture,
+            aperture=design.surface.aperture,
         )
 
         fig, axs = na.plt.subplots(
@@ -206,23 +307,7 @@ def figure_measurement(
             ax.set_xlabel("$y$ (mm)")
         axs.ndarray[0].set_ylabel("$x$ (mm)")
     """
-    vertices = aperture.vertices
-    if aperture.transformation is not None:
-        vertices = aperture.transformation(vertices)
-    vertices = vertices.broadcast_to(vertices.shape)
-    if tuple(vertices.shape) != ("vertex",):
-        raise ValueError(
-            "the clear aperture must be the same for every grating, "
-            f"but its vertices have the shape {vertices.shape}."
-        )
-    corners = tuple(
-        (float(x), float(y))
-        for x, y in zip(
-            vertices.x.ndarray.to_value(u.mm),
-            vertices.y.ndarray.to_value(u.mm),
-        )
-    )
-
+    corners = _corners_of(aperture)
     numbers = na.as_named_array(manufacturing_number)
     height = []
     for number in numbers.ndarray.flat:
@@ -250,6 +335,109 @@ def figure_measurement(
     )
 
 
+def _corners_of(
+    aperture: optika.apertures.AbstractPolygonalAperture,
+) -> tuple[tuple[float, float], ...]:
+    """
+    Return the corners of a clear aperture, in millimeters, in order around it.
+
+    Parameters
+    ----------
+    aperture
+        The clear aperture of the gratings, the same for every grating.
+
+    Raises
+    ------
+    ValueError
+        If the clear aperture differs from one grating to another.
+    """
+    vertices = aperture.vertices
+    if aperture.transformation is not None:
+        vertices = aperture.transformation(vertices)
+    vertices = vertices.broadcast_to(vertices.shape)
+    if tuple(vertices.shape) != ("vertex",):
+        raise ValueError(
+            "the clear aperture must be the same for every grating, "
+            f"but its vertices have the shape {vertices.shape}."
+        )
+    return tuple(
+        (float(x), float(y))
+        for x, y in zip(
+            vertices.x.ndarray.to_value(u.mm),
+            vertices.y.ndarray.to_value(u.mm),
+        )
+    )
+
+
+def _paths(number: str) -> list[pathlib.Path]:
+    """
+    Return the files of the measurements of a grating.
+
+    Parameters
+    ----------
+    number
+        The number of the blank of the grating.
+
+    Raises
+    ------
+    ValueError
+        If there is no measurement of the grating.
+    """
+    directory = _metrology._path_directory() / "gratings"
+    blank = number.split("-")[-1]
+    paths = sorted(directory.glob(f"EUV_{blank}_Confocal_*.h5"))
+    if not paths:
+        raise ValueError(f"there is no measurement of the grating {number}.")
+    return paths
+
+
+@esis.memory.cache
+def _aperture_measurement(
+    number: str,
+    corners: tuple[tuple[float, float], ...],
+    known_hash: str,
+    versions: dict[str, None | str],
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Find the clear aperture of one grating, and remember it.
+
+    ``known_hash`` and ``versions`` are not read here. They are arguments so
+    that they are part of the key the cache is looked up by, so that a new
+    release of the measurements, or of any of :data:`_packages`, finds the
+    clear aperture again rather than returning the old one.
+
+    Parameters
+    ----------
+    number
+        The number of the blank of the grating.
+    corners
+        The corners of the clear aperture of the drawing, in millimeters, in
+        order around it.
+    known_hash
+        The hash of the archive of the measurements.
+    versions
+        The versions of :data:`_packages`.
+
+    Returns
+    -------
+    outline
+        The corners of the clear aperture which the interferograms show, in
+        millimeters, in the order of ``corners``.
+    params
+        The column and the row of the origin of the grating, and the angle,
+        in radians, by which it is turned, in each interferogram, in the
+        order of :func:`_paths`.
+    """
+    corners = np.array(corners)
+    interferograms = []
+    for path in _paths(number):
+        intensity, spacing = _interferogram(path)
+        params = _register(intensity, corners, spacing)
+        interferograms.append((intensity, spacing, params))
+    outline = _fit_outline(interferograms, corners)
+    return outline, np.stack([params for _, _, params in interferograms])
+
+
 @esis.memory.cache
 def _figure_measurement(
     number: str,
@@ -262,9 +450,6 @@ def _figure_measurement(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Compute :func:`figure_measurement` for one grating, and remember it.
-
-    Finding the clear aperture in its three interferograms takes a few
-    seconds.
 
     ``known_hash`` and ``versions`` are not read here. They are arguments so
     that they are part of the key the cache is looked up by, so that a new
@@ -298,19 +483,15 @@ def _figure_measurement(
     height
         The height of the surface of the grating, in nanometers, along
         :math:`x` and :math:`y`.
-
-    Raises
-    ------
-    ValueError
-        If there is no measurement of the grating.
     """
-    directory = _metrology._path_directory() / "gratings"
+    paths = _paths(number)
+    outline, params = _aperture_measurement(
+        number=number,
+        corners=corners,
+        known_hash=known_hash,
+        versions=versions,
+    )
     corners = np.array(corners)
-
-    blank = number.split("-")[-1]
-    paths = sorted(directory.glob(f"EUV_{blank}_Confocal_*.h5"))
-    if not paths:
-        raise ValueError(f"there is no measurement of the grating {number}.")
 
     with h5py.File(paths[0], "r") as file:
         xpix = file["measurement0/genraw"].attrs["xpix"]
@@ -319,20 +500,12 @@ def _figure_measurement(
     y = _axis(corners[:, 1], spacing)
     x_grid, y_grid = np.meshgrid(x, y, indexing="ij")
 
-    heights = []
-    interferograms = []
-    for path in paths:
-        height, intensity, spacing_path = _height(path, width_reference)
-        params = _register(intensity, corners, spacing_path)
-        heights.append(height)
-        interferograms.append((intensity, spacing_path, params))
-
-    outline = _fit_outline(interferograms, corners)
     inside = _distance(outline, x_grid, y_grid) <= -width_edge
 
     maps = []
-    for height, (_, spacing_path, params) in zip(heights, interferograms):
-        column, row = _pixel(params, spacing_path, x_grid, y_grid)
+    for path, params_path in zip(paths, params):
+        height, spacing_path = _height(path, width_reference)
+        column, row = _pixel(params_path, spacing_path, x_grid, y_grid)
         sampled = scipy.ndimage.map_coordinates(
             input=height,
             coordinates=[row, column],
@@ -376,8 +549,6 @@ def _height(
     height
         The height of the surface on each pixel, in nanometers, NaN where it
         was masked.
-    intensity
-        The interferogram.
     spacing
         The size of the pixels, in millimeters.
 
@@ -392,7 +563,6 @@ def _height(
         group_reference = measurement["analyzed/opts/refdata"]
         data = group["data"][...].astype(float)
         reference = group_reference["data"][...].astype(float)
-        intensity = measurement["reserve_interferogram/frame1/data"][...]
         wavelength = u.Quantity(_text(group.attrs["wavelength"]))
         wavelength_reference = u.Quantity(_text(group_reference.attrs["wavelength"]))
         wedge = float(_text(group.attrs["wedge"]))
@@ -417,7 +587,30 @@ def _height(
     # The light crossed the gap above the surface twice.
     height = (path_difference - path_reference) / 2
 
-    return height, intensity, spacing
+    return height, spacing
+
+
+def _interferogram(path: pathlib.Path) -> tuple[np.ndarray, float]:
+    """
+    Read the interferogram saved with one map.
+
+    Parameters
+    ----------
+    path
+        The file saved by 4Sight.
+
+    Returns
+    -------
+    intensity
+        The interferogram.
+    spacing
+        The size of the pixels, in millimeters.
+    """
+    with h5py.File(path, "r") as file:
+        measurement = file["measurement0"]
+        intensity = measurement["reserve_interferogram/frame1/data"][...]
+        xpix = measurement["genraw"].attrs["xpix"]
+    return intensity, u.Quantity(_text(xpix)).to_value(u.mm)
 
 
 def _axis(

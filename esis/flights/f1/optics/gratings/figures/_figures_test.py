@@ -1,3 +1,4 @@
+from collections.abc import Callable
 import pathlib
 import shutil
 import pytest
@@ -36,8 +37,9 @@ def test_figure_measurement() -> None:
     The map of each grating is the height of its surface inside its aperture.
 
     The map is on a grid in the coordinates of the grating. It was measured
-    over most of the clear aperture, less the border at its edge, and piston,
-    tilt, and power are removed from it. What is left is a nanometer or two.
+    over most of the clear aperture which the interferograms show, less the
+    border at its edge, and piston, tilt, and power are removed from it. What
+    is left is a nanometer or two.
     """
     numbers = na.ScalarArray(
         ndarray=np.array(["UBO-16-024", "UBO-16-017", "UBO-16-019", "UBO-16-014"]),
@@ -66,19 +68,23 @@ def test_figure_measurement() -> None:
     corners = _corners()
     x = position.x.ndarray.to_value(u.mm)[:, np.newaxis]
     y = position.y.ndarray.to_value(u.mm)[np.newaxis, :]
-    distance = _figures._distance(corners, x, y)
     # the grid covers the corners of the clear aperture, and no more
     assert x.min() <= corners[:, 0].min() < x.min() + spacing.to_value(u.mm)
     assert x.max() - spacing.to_value(u.mm) < corners[:, 0].max() <= x.max()
 
-    # the maps are cut to the edges fitted to the interferograms, which may be
-    # a little outside those of the clear aperture
-    slack = 2 * spacing
-    inside = distance <= -(_figures._width_edge - slack).to_value(u.mm)
+    # each map is cut to the clear aperture of its grating, less the border
+    vertices = _figures.aperture_measurement(numbers, _aperture())
     measured = np.isfinite(height.ndarray)
-    assert np.all(measured <= inside)
-    fraction = measured.sum(axis=(1, 2)) / inside.sum()
-    assert np.all(fraction > 0.75)
+    for index in range(numbers.shape["c"]):
+        v = vertices[dict(c=index)]
+        outline = np.stack(
+            [v.x.ndarray.to_value(u.mm), v.y.ndarray.to_value(u.mm)],
+            axis=-1,
+        )
+        distance = _figures._distance(outline, x, y)
+        inside = distance <= -_figures._width_edge.to_value(u.mm)
+        assert np.all(measured[index] <= inside)
+        assert measured[index].sum() / inside.sum() > 0.75
 
     x_grid, y_grid = np.broadcast_arrays(x, y)
     for h in height.ndarray.to_value(u.nm):
@@ -141,21 +147,52 @@ def test_figure_measurement_axes() -> None:
     assert np.all(np.nan_to_num(figure.outputs) == np.nan_to_num(flipped))
 
 
-def test_figure_measurement_unknown() -> None:
-    """A grating which was not measured has no map."""
+def test_aperture_measurement() -> None:
+    """
+    The clear aperture of each grating is near that of its drawing.
+
+    Its vertices are in the order of those of the drawing, each within half a
+    millimeter of its own.
+    """
+    numbers = na.ScalarArray(
+        ndarray=np.array([["UBO-16-024", "UBO-16-017", "UBO-16-019", "UBO-16-014"]]),
+        axes=("d", "c"),
+    )
+    result = _figures.aperture_measurement(numbers, _aperture(), axis_vertex="v")
+    assert isinstance(result, na.Cartesian2dVectorArray)
+    assert result.x.axes == ("d", "c", "v")
+    assert result.y.axes == ("d", "c", "v")
+    assert result.shape == dict(d=1, c=4, v=4)
+
+    corners = _corners()
+    shift = np.hypot(
+        result.x.ndarray.to_value(u.mm) - corners[:, 0],
+        result.y.ndarray.to_value(u.mm) - corners[:, 1],
+    )
+    assert np.all(shift < 0.5)
+
+
+_measurements = [_figures.figure_measurement, _figures.aperture_measurement]
+"""The loaders of the measurements of the gratings."""
+
+
+@pytest.mark.parametrize(argnames="function", argvalues=_measurements)
+def test_measurement_unknown(function: Callable[..., object]) -> None:
+    """A grating which was not measured has no measurement."""
     with pytest.raises(ValueError, match="UBO-16-099"):
-        _figures.figure_measurement(
+        function(
             na.ScalarArray(np.array(["UBO-16-099"]), axes="c"),
             _aperture(),
         )
 
 
-def test_figure_measurement_aperture() -> None:
-    """The clear aperture must be the same for every grating."""
+@pytest.mark.parametrize(argnames="function", argvalues=_measurements)
+def test_measurement_aperture(function: Callable[..., object]) -> None:
+    """The clear aperture of the drawing must be the same for every grating."""
     aperture = _aperture()
     aperture.x_left = na.ScalarArray([1, 2] * u.mm, axes="c")
     with pytest.raises(ValueError, match="same for every grating"):
-        _figures.figure_measurement(
+        function(
             na.ScalarArray(np.array(["UBO-16-014", "UBO-16-019"]), axes="c"),
             aperture,
         )

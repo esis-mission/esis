@@ -170,6 +170,16 @@ class AbstractTestAbstractGrating(
         assert isinstance(na.as_named_array(result), na.AbstractScalar)
         assert na.unit_normalized(result).is_equivalent(u.mm)
 
+    def test_vertices(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ) -> None:
+        result = a.vertices
+        if result is not None:
+            assert isinstance(result, na.AbstractCartesian2dVectorArray)
+            assert "vertex" in result.shape
+            assert na.unit_normalized(result).is_equivalent(u.mm)
+
     def test_surface(
         self,
         a: esis.optics.abc.AbstractGrating,
@@ -184,18 +194,26 @@ class AbstractTestAbstractGrating(
         Check the outlines of the substrate and of the clear aperture.
 
         The substrate has the edges it is given, and the clear aperture is the
-        borders inside it.
+        borders inside it, unless its vertices were measured.
         """
         surface = a.surface
         mech = surface.aperture_mechanical
         clear = surface.aperture
         mech = mech.transformation(mech.vertices)
-        clear = clear.transformation(clear.vertices)
 
         assert np.allclose(mech.x.min(), -a.distance_edge_inner)
         assert np.allclose(mech.x.max(), a.distance_edge_outer)
         assert np.allclose(2 * abs(mech.y).min(), a.width_edge_inner)
         assert np.allclose(2 * abs(mech.y).max(), a.width_edge_outer)
+
+        if a.vertices is not None:
+            assert clear.transformation is None
+            assert np.all(clear.vertices.x == a.vertices.x)
+            assert np.all(clear.vertices.y == a.vertices.y)
+            assert np.all(clear.vertices.z == 0 * u.mm)
+            return
+
+        clear = clear.transformation(clear.vertices)
 
         assert np.allclose(clear.x.min(), -a.halfwidth_inner)
         assert np.allclose(clear.x.max(), a.halfwidth_outer)
@@ -247,6 +265,26 @@ class AbstractTestAbstractGrating(
             distance_edge_outer=10.49 * u.mm,
             width_border=2 * u.mm,
             width_border_inner=4.58 * u.mm,
+            distance_radial=20.75 * u.mm,
+        ),
+        esis.optics.Grating(
+            sag=optika.sags.SphericalSag(-924 * u.mm),
+            material=optika.materials.Mirror(),
+            rulings=optika.rulings.SawtoothRulings(
+                spacing=1800 / u.mm,
+                depth=10 * u.nm,
+                diffraction_order=-1,
+            ),
+            width_edge_inner=3.70 * u.mm,
+            width_edge_outer=23.34 * u.mm,
+            distance_edge_inner=13.02 * u.mm,
+            distance_edge_outer=10.49 * u.mm,
+            width_border=2 * u.mm,
+            width_border_inner=4.58 * u.mm,
+            vertices=na.Cartesian2dVectorArray(
+                x=na.ScalarArray([-8.43, 8.57, 8.32, -8.44] * u.mm, axes="vertex"),
+                y=na.ScalarArray([1.71, 8.27, -8.56, -1.61] * u.mm, axes="vertex"),
+            ),
             distance_radial=20.75 * u.mm,
         ),
     ],
