@@ -262,36 +262,39 @@ def scene_sumer(
     remove_drift
         Whether to remove the periodic drift of the line with time,
         an instrumental shift of the whole slit which rises and falls with a
-        period of about two hours, by as much as 1.4 to 2.6 kilometers per
-        second in the long passes of 1996 and 1997,
+        period of about two hours, by as much as 1.6 to 2.9 kilometers per
+        second in most of the long passes of 1996 and 1997,
         with :meth:`~soho.sumer.SpectrographObservation.remove_drift`,
         which fits a sinusoid of 1.75 to 2.5 hours, with a straight line,
         to the median shift of each exposure, and removes the sinusoid alone.
         It leaves alone the passes whose exposures measured span less than
         four hours, in which a sinusoid could not be told from the change of
         the line toward the limb,
-        so it changes 28 of the passes of :func:`passes_sumer`:
+        and those whose sinusoid fits best at the shortest or the longest
+        period tried,
+        so it changes 27 of the passes of :func:`passes_sumer`:
         the scans of the polar coronal holes of 1996 which stay on the disk
-        for five hours or more, and the passes 1996-09-16T16:07 and
-        1997-04-23T13:44.
-        It shares each column of an exposure between two neighbouring
-        columns, as `remove_tilt` does.
+        for five hours or more, but for 1996-07-28T16:51,
+        and the passes 1996-09-16T16:07 and 1997-04-23T13:44.
+        It moves the wavelengths of each exposure rather than resampling its
+        spectrum.
     remove_trend
         Whether to remove the steady trend of the line with time,
         an instrumental shift of the whole slit which changes the line by
-        1.4 to 6.4 kilometers per second from the start to the end of most of
-        the passes of the quiet Sun on the disk which last 0.7 hours or more,
-        and by as much as 8.4,
+        0.9 to 7.6 kilometers per second from the start to the end of 21 of
+        the 24 passes of the quiet Sun, coronal holes, and filaments on the
+        disk which last 0.7 hours or more,
         with :meth:`~soho.sumer.SpectrographObservation.remove_trend`,
-        which fits a straight line in time to the median shift of each
-        exposure, once the periodic drift is removed, and removes it,
+        which fits a plane in time and along the slit to the median shifts
+        of blocks of exposures and rows, once the periodic drift is removed,
+        and removes its slope in time,
         along with the gradient which the rotation of the Sun puts across
         the raster, no more than 0.6 kilometers per second.
         It leaves alone the passes whose exposures measured span less than
         half an hour, in which the Sun scatters the line about as much as the
         instrument can change it.
-        It shares each column of an exposure between two neighbouring
-        columns, as `remove_tilt` does.
+        It moves the wavelengths of each exposure rather than resampling its
+        spectrum.
         If :obj:`None`, it is removed from the passes which the column
         ``tilt`` of :func:`passes_sumer` marks, as the tilt is,
         so it changes the 24 of them which last half an hour or more,
