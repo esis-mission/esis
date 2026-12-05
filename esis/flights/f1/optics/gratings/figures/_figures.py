@@ -84,7 +84,7 @@ _iterations_max = 4000
 
 
 def aperture_measurement(
-    manufacturing_number: na.AbstractScalar,
+    manufacturing_number: str | na.AbstractScalar,
     aperture: optika.apertures.AbstractPolygonalAperture,
     axis_vertex: str = "vertex",
 ) -> na.Cartesian2dVectorArray:
@@ -174,16 +174,8 @@ def aperture_measurement(
         ax.legend()
     """
     corners = _corners_of(aperture)
-    numbers = na.as_named_array(manufacturing_number)
-    outlines = []
-    for number in numbers.ndarray.flat:
-        outline, _ = _aperture_measurement(
-            number=str(number),
-            corners=corners,
-            known_hash=_metrology._hash,
-            versions=_caching.versions(*_packages),
-        )
-        outlines.append(outline)
+    numbers = _numbers(manufacturing_number)
+    outlines = [outline for outline, _ in _aperture_measurements(numbers, corners)]
     outlines = np.stack(outlines).reshape(numbers.ndarray.shape + (len(corners), 2))
 
     axes = numbers.axes + (axis_vertex,)
@@ -194,7 +186,7 @@ def aperture_measurement(
 
 
 def figure_measurement(
-    manufacturing_number: na.AbstractScalar,
+    manufacturing_number: str | na.AbstractScalar,
     aperture: optika.apertures.AbstractPolygonalAperture,
     axis_x: str = "grating_x",
     axis_y: str = "grating_y",
@@ -266,7 +258,6 @@ def figure_measurement(
         The default is :data:`_period_cutoff`, and zero leaves the mean of the
         maps unfiltered.
 
-
     Examples
     --------
     Plot the map of each grating.
@@ -308,12 +299,15 @@ def figure_measurement(
         axs.ndarray[0].set_ylabel("$x$ (mm)")
     """
     corners = _corners_of(aperture)
-    numbers = na.as_named_array(manufacturing_number)
+    numbers = _numbers(manufacturing_number)
+    apertures = _aperture_measurements(numbers, corners)
     height = []
-    for number in numbers.ndarray.flat:
+    for number, (outline, params) in zip(numbers.ndarray.flat, apertures):
         x, y, height_number = _figure_measurement(
             number=str(number),
             corners=corners,
+            outline=outline,
+            params=params,
             width_reference=_width_reference.to_value(u.mm),
             width_edge=_width_edge.to_value(u.mm),
             period_cutoff=period_cutoff.to_value(u.mm),
@@ -357,7 +351,8 @@ def _corners_of(
     vertices = vertices.broadcast_to(vertices.shape)
     if tuple(vertices.shape) != ("vertex",):
         raise ValueError(
-            "the clear aperture must be the same for every grating, "
+            "the clear aperture must be that of the drawing, the same for every "
+            "grating, such as that of esis.flights.f1.optics.design().grating, "
             f"but its vertices have the shape {vertices.shape}."
         )
     return tuple(
@@ -367,6 +362,45 @@ def _corners_of(
             vertices.y.ndarray.to_value(u.mm),
         )
     )
+
+
+def _numbers(manufacturing_number: str | na.AbstractScalar) -> na.ScalarArray:
+    """
+    Return the numbers of the blanks of the gratings as an array of strings.
+
+    Parameters
+    ----------
+    manufacturing_number
+        The number of the blank of each grating, or of one grating.
+    """
+    numbers = na.as_named_array(manufacturing_number)
+    return na.ScalarArray(np.asarray(numbers.ndarray), axes=numbers.axes)
+
+
+def _aperture_measurements(
+    numbers: na.ScalarArray,
+    corners: tuple[tuple[float, float], ...],
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """
+    Find the clear aperture of each grating, in the order of ``numbers.ndarray.flat``.
+
+    Parameters
+    ----------
+    numbers
+        The number of the blank of each grating.
+    corners
+        The corners of the clear aperture of the drawing, in millimeters, in
+        order around it.
+    """
+    return [
+        _aperture_measurement(
+            number=str(number),
+            corners=corners,
+            known_hash=_metrology._hash,
+            versions=_caching.versions(*_packages),
+        )
+        for number in numbers.ndarray.flat
+    ]
 
 
 def _paths(number: str) -> list[pathlib.Path]:
@@ -442,6 +476,8 @@ def _aperture_measurement(
 def _figure_measurement(
     number: str,
     corners: tuple[tuple[float, float], ...],
+    outline: np.ndarray,
+    params: np.ndarray,
     width_reference: float,
     width_edge: float,
     period_cutoff: float,
@@ -455,13 +491,23 @@ def _figure_measurement(
     that they are part of the key the cache is looked up by, so that a new
     release of the measurements, or of any of :data:`_packages`, works out
     the maps again rather than returning the old ones.
+    ``outline`` and ``params`` are arguments rather than found here for the
+    same reason, so that the maps are worked out again whenever the clear
+    aperture is.
 
     Parameters
     ----------
     number
         The number of the blank of the grating.
     corners
-        The corners of the clear aperture, in millimeters, in order around it.
+        The corners of the clear aperture of the drawing, in millimeters, in
+        order around it, which the grid covers.
+    outline
+        The clear aperture of the grating which its interferograms show, the
+        ``outline`` of :func:`_aperture_measurement`.
+    params
+        Where the grating is in each of its interferograms, the ``params`` of
+        :func:`_aperture_measurement`.
     width_reference
         :data:`_width_reference`, in millimeters.
     width_edge
@@ -485,12 +531,6 @@ def _figure_measurement(
         :math:`x` and :math:`y`.
     """
     paths = _paths(number)
-    outline, params = _aperture_measurement(
-        number=number,
-        corners=corners,
-        known_hash=known_hash,
-        versions=versions,
-    )
     corners = np.array(corners)
 
     with h5py.File(paths[0], "r") as file:
@@ -533,7 +573,7 @@ def _text(value: bytes | str | float | np.generic) -> str:
 def _height(
     path: pathlib.Path,
     width_reference: float,
-) -> tuple[np.ndarray, np.ndarray, float]:
+) -> tuple[np.ndarray, float]:
     """
     Read one map, and make it into the height of the surface.
 

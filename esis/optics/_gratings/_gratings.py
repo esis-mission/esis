@@ -143,6 +143,23 @@ class AbstractGrating(
         """
 
     @property
+    def shape(self) -> dict[str, int]:
+        """
+        The broadcasted shape of the fields of this grating.
+
+        The ``vertex`` axis of :attr:`vertices` runs around the clear aperture
+        of one grating rather than across the gratings, so it is left out.
+        """
+        shapes = [
+            na.shape(getattr(self, field.name))
+            for field in dataclasses.fields(self)
+            if field.name != "vertices"
+        ]
+        shape_vertices = na.shape(self.vertices)
+        shape_vertices = {a: shape_vertices[a] for a in shape_vertices if a != "vertex"}
+        return na.broadcast_shapes(*shapes, shape_vertices)
+
+    @property
     def halfwidth_inner(self) -> u.Quantity | na.AbstractScalar:
         """The distance from the vertex to the narrow edge of the clear aperture."""
         return self.distance_edge_inner - self.width_border_inner

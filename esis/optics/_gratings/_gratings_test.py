@@ -180,6 +180,12 @@ class AbstractTestAbstractGrating(
             assert "vertex" in result.shape
             assert na.unit_normalized(result).is_equivalent(u.mm)
 
+    def test_shape(
+        self,
+        a: esis.optics.abc.AbstractGrating,
+    ) -> None:
+        assert "vertex" not in a.shape
+
     def test_surface(
         self,
         a: esis.optics.abc.AbstractGrating,
@@ -293,3 +299,17 @@ class TestGrating(
     AbstractTestAbstractGrating,
 ):
     pass
+
+
+def test_shape_vertices() -> None:
+    """The vertices of each grating add its axes, but not the ``vertex`` axis."""
+    shape = dict(channel=2, vertex=4)
+    a = esis.optics.Grating(
+        distance_radial=na.ScalarArray([20, 21] * u.mm, axes="channel"),
+        vertices=na.Cartesian2dVectorArray(
+            x=na.ScalarArray.zeros(shape) * u.mm,
+            y=na.ScalarArray.zeros(shape) * u.mm,
+        ),
+        roll=na.ScalarArray([0, 1, 2] * u.deg, axes="time"),
+    )
+    assert a.shape == dict(channel=2, time=3)

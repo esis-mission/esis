@@ -718,6 +718,9 @@ def test_distortion_fit() -> None:
     result = esis.flights.f1.optics.distortion_fit()
     assert isinstance(result, esis.optics.abc.AbstractInstrument)
     assert result.field_stop.vertices is not None
+    assert result.grating.vertices is not None
+    # the vertices of the measured stops are not an axis of the instrument
+    assert "vertex" not in result.shape
     # the fitted model is exact: no Monte Carlo sample of the as-built
     # tolerances survives into where the light lands
     position = result.system.rayfunction_default.outputs.position

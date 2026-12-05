@@ -191,11 +191,34 @@ def test_measurement_aperture(function: Callable[..., object]) -> None:
     """The clear aperture of the drawing must be the same for every grating."""
     aperture = _aperture()
     aperture.x_left = na.ScalarArray([1, 2] * u.mm, axes="c")
-    with pytest.raises(ValueError, match="same for every grating"):
+    with pytest.raises(ValueError, match="that of the drawing, the same for every"):
         function(
             na.ScalarArray(np.array(["UBO-16-014", "UBO-16-019"]), axes="c"),
             aperture,
         )
+
+
+def _components(
+    a: na.FunctionArray | na.Cartesian2dVectorArray,
+) -> list[u.Quantity]:
+    """Return the arrays which make up the result of a loader."""
+    if isinstance(a, na.FunctionArray):
+        return _components(a.inputs) + [a.outputs.ndarray]
+    return [a.x.ndarray, a.y.ndarray]
+
+
+@pytest.mark.parametrize(argnames="function", argvalues=_measurements)
+def test_measurement_str(
+    function: Callable[..., na.FunctionArray | na.Cartesian2dVectorArray],
+) -> None:
+    """The number of one grating may be given as a string."""
+    number = "UBO-16-019"
+    result = function(number, _aperture())
+    expected = function(na.ScalarArray(np.array([number]), axes="c"), _aperture())
+    expected = expected[dict(c=0)]
+    assert na.shape(result) == na.shape(expected)
+    for r, e in zip(_components(result), _components(expected), strict=True):
+        assert np.array_equal(r, e, equal_nan=True)
 
 
 def test_height_masked(tmp_path: pathlib.Path) -> None:
