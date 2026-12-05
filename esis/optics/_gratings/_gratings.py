@@ -132,6 +132,17 @@ class AbstractGrating(
         """
 
     @property
+    @abc.abstractmethod
+    def vertices(self) -> None | na.AbstractCartesian2dVectorArray:
+        """
+        The measured vertices of the clear aperture, in the coordinates of the surface.
+
+        If :obj:`None`, the clear aperture is :attr:`width_border` inside the
+        sides and the wide edge of the substrate, and
+        :attr:`width_border_inner` inside its narrow edge.
+        """
+
+    @property
     def halfwidth_inner(self) -> u.Quantity | na.AbstractScalar:
         """The distance from the vertex to the narrow edge of the clear aperture."""
         return self.distance_edge_inner - self.width_border_inner
@@ -180,18 +191,29 @@ class AbstractGrating(
         offset_clear = offset_mechanical - self.width_border / np.sin(
             angle_aperture / 2
         )
-        return optika.surfaces.Surface(
-            name="grating",
-            sag=self.sag,
-            material=self.material,
-            aperture=optika.apertures.IsoscelesTrapezoidalAperture(
+        vertices = self.vertices
+        if vertices is None:
+            aperture = optika.apertures.IsoscelesTrapezoidalAperture(
                 x_left=offset_clear - self.halfwidth_inner,
                 x_right=offset_clear + self.halfwidth_outer,
                 angle=angle_aperture,
                 transformation=na.transformations.Cartesian3dTranslation(
                     x=-offset_clear,
                 ),
-            ),
+            )
+        else:
+            aperture = optika.apertures.PolygonalAperture(
+                vertices=na.Cartesian3dVectorArray(
+                    x=vertices.x,
+                    y=vertices.y,
+                    z=0 * na.unit(vertices.x),
+                ),
+            )
+        return optika.surfaces.Surface(
+            name="grating",
+            sag=self.sag,
+            material=self.material,
+            aperture=aperture,
             aperture_mechanical=optika.apertures.IsoscelesTrapezoidalAperture(
                 x_left=offset_mechanical - self.distance_edge_inner,
                 x_right=offset_mechanical + self.distance_edge_outer,
@@ -257,6 +279,16 @@ class Grating(
     The width of the border on the narrow edge of the substrate.
 
     The clear aperture is this far inside it.
+    """
+
+    vertices: None | na.AbstractCartesian2dVectorArray = None
+    """
+    The measured vertices of the clear aperture, in the coordinates of the
+    surface, along the ``vertex`` axis.
+
+    If :obj:`None`, the clear aperture is :attr:`width_border` inside the
+    sides and the wide edge of the substrate, and :attr:`width_border_inner`
+    inside its narrow edge.
     """
 
     distance_radial: u.Quantity | na.AbstractScalar = 0 * u.mm
