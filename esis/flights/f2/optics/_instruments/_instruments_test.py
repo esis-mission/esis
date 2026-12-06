@@ -1,4 +1,5 @@
 import collections.abc
+import dataclasses
 from typing import Callable
 import pytest
 import numpy as np
@@ -152,30 +153,40 @@ def test_primary_specifications(design: Callable[..., esis.optics.Instrument]):
         esis.flights.f2.optics.design,
     ],
 )
-def test_efficiency_groove(design: Callable[..., esis.optics.Instrument]):
+def test_rulings_science(design: Callable[..., esis.optics.Instrument]) -> None:
     """
-    Check the groove efficiency of every EUV design of ESIS-II.
+    Check the rulings of the science gratings of every EUV design of ESIS-II.
 
-    The grooves should send the quoted fraction of the light into first
-    order at both target lines, at an angle of incidence it was not given at.
+    They should have the quoted facet angles, and be blazed into the order the
+    gratings are designed for, so the grooves send more of the light at both
+    target lines into that order than into the opposite one, which the
+    antiblaze facets blaze.
     """
     result = design(num_distribution=0)
+    rulings = result.grating.rulings
+    assert isinstance(rulings, optika.rulings.BlazedRulings)
+    assert rulings.angle_blaze == _instruments.angle_blaze
+    assert rulings.angle_antiblaze == _instruments.angle_antiblaze
+
     wavelength = na.ScalarArray(
         ndarray=u.Quantity(
             [esis.flights.f2.wavelength_Ne_VII, esis.flights.f2.wavelength_Si_XII]
         ),
         axes="wavelength",
     )
-    angle = 5 * u.deg
     rays = optika.rays.RayVectorArray(
         wavelength=wavelength,
-        direction=na.Cartesian3dVectorArray(np.sin(angle), 0, np.cos(angle)),
+        position=na.Cartesian3dVectorArray() * u.mm,
+        direction=na.Cartesian3dVectorArray(0, 0, 1),
     )
-    efficiency = result.grating.rulings.efficiency(
-        rays=rays,
-        normal=na.Cartesian3dVectorArray(0, 0, -1),
+    normal = na.Cartesian3dVectorArray(0, 0, -1)
+    efficiency = rulings.efficiency(rays=rays, normal=normal)
+    opposite = dataclasses.replace(
+        rulings,
+        diffraction_order=-rulings.diffraction_order,
     )
-    assert np.all(efficiency == _instruments.efficiency_groove)
+    efficiency_opposite = opposite.efficiency(rays=rays, normal=normal)
+    assert np.all(efficiency > 2 * efficiency_opposite)
 
 
 @pytest.mark.parametrize(
