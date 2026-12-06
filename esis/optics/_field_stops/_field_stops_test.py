@@ -64,6 +64,12 @@ class AbstractTestAbstractFieldStop(
             assert "vertex" in result.shape
             assert na.unit_normalized(result).is_equivalent(u.mm)
 
+    def test_shape(
+        self,
+        a: esis.optics.abc.AbstractFieldStop,
+    ) -> None:
+        assert "vertex" not in a.shape
+
     def test_aperture(
         self,
         a: esis.optics.abc.AbstractFieldStop,
@@ -114,3 +120,16 @@ class TestFieldStop(
     AbstractTestAbstractFieldStop,
 ):
     pass
+
+
+def test_shape_vertices() -> None:
+    """The vertices of the field stop add their axes, but not the ``vertex`` axis."""
+    shape = dict(time=3, vertex=8)
+    a = esis.optics.FieldStop(
+        vertices=na.Cartesian2dVectorArray(
+            x=na.ScalarArray.zeros(shape) * u.mm,
+            y=na.ScalarArray.zeros(shape) * u.mm,
+        ),
+        roll=na.ScalarArray([0, 1] * u.deg, axes="channel"),
+    )
+    assert a.shape == dict(time=3, channel=2)

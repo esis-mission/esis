@@ -650,6 +650,29 @@ def test_as_built_figure_grating(num_distribution: int) -> None:
     assert grating.slope_error.shape == grating.manufacturing_number.shape
 
 
+def test_as_built_aperture_grating() -> None:
+    """
+    The stop of each channel as built is the clear aperture of its grating.
+
+    It is the clear aperture which the interferograms of the grating show,
+    rather than that of the drawing.
+    """
+    design = esis.flights.f1.optics.design(num_distribution=0)
+    grating = esis.flights.f1.optics.as_built_unfocused(num_distribution=0).grating
+    vertices = esis.flights.f1.optics.gratings.figures.aperture_measurement(
+        manufacturing_number=grating.manufacturing_number,
+        aperture=design.grating.surface.aperture,
+    )
+    assert np.all(grating.vertices.x == vertices.x)
+    assert np.all(grating.vertices.y == vertices.y)
+
+    surface = grating.surface
+    assert surface.is_pupil_stop
+    assert isinstance(surface.aperture, optika.apertures.PolygonalAperture)
+    assert np.all(surface.aperture.vertices.x == vertices.x)
+    assert np.all(surface.aperture.vertices.y == vertices.y)
+
+
 def test_as_built_figure_grating_rays() -> None:
     """
     The measured figure of the gratings moves the rays by no more than its height.
@@ -695,6 +718,9 @@ def test_distortion_fit() -> None:
     result = esis.flights.f1.optics.distortion_fit()
     assert isinstance(result, esis.optics.abc.AbstractInstrument)
     assert result.field_stop.vertices is not None
+    assert result.grating.vertices is not None
+    # the vertices of the measured stops are not an axis of the instrument
+    assert "vertex" not in result.shape
     # the fitted model is exact: no Monte Carlo sample of the as-built
     # tolerances survives into where the light lands
     position = result.system.rayfunction_default.outputs.position

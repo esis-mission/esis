@@ -56,6 +56,23 @@ class AbstractFieldStop(
         """
 
     @property
+    def shape(self) -> dict[str, int]:
+        """
+        The broadcasted shape of the fields of this field stop.
+
+        The ``vertex`` axis of :attr:`vertices` runs around the clear aperture
+        rather than across field stops, so it is left out.
+        """
+        shapes = [
+            na.shape(getattr(self, field.name))
+            for field in dataclasses.fields(self)
+            if field.name != "vertices"
+        ]
+        shape_vertices = na.shape(self.vertices)
+        shape_vertices = {a: shape_vertices[a] for a in shape_vertices if a != "vertex"}
+        return na.broadcast_shapes(*shapes, shape_vertices)
+
+    @property
     def aperture(self) -> optika.apertures.AbstractPolygonalAperture:
         """The clear aperture, regular or as measured."""
         vertices = self.vertices

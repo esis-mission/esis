@@ -557,12 +557,13 @@ def as_built_unfocused(
     # clear aperture or beyond it, and the figure error is taken to be zero
     # there.
     grating = result.grating
+    aperture_drawing = grating.surface.aperture
     axis_figure = ("grating_x", "grating_y")
     grating.sag = optika.sags.FigureErrorSag(
         base=grating.sag,
         figure_error=gratings.figures.figure_measurement(
             manufacturing_number=grating.manufacturing_number,
-            aperture=grating.surface.aperture,
+            aperture=aperture_drawing,
             axis_x=axis_figure[0],
             axis_y=axis_figure[1],
         ),
@@ -570,6 +571,14 @@ def as_built_unfocused(
         parameters_slope_error=grating.sag.parameters_slope_error,
         parameters_roughness=grating.sag.parameters_roughness,
         parameters_microroughness=grating.sag.parameters_microroughness,
+    )
+
+    # The clear aperture of each grating, and so the stop of its channel, is
+    # where its interferograms show it, which is not quite where the drawing
+    # puts it.
+    grating.vertices = gratings.figures.aperture_measurement(
+        manufacturing_number=grating.manufacturing_number,
+        aperture=aperture_drawing,
     )
 
     # The slope error of each grating is worked out from our own measurement
