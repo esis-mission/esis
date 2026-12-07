@@ -522,8 +522,25 @@ def design_single(
     Load a single channel of the ESIS-II design.
 
     This model starts with :func:`~esis.flights.f2.optics.design_guess`
-    and modifies the grating yaw, radius, and VLS parameters to those
+    and modifies the grating radius and VLS parameters to those
     found by Jacob D. Parker in July 2024.
+
+    The gratings and detectors were then moved to fit the mounts modeled in
+    CAD in December 2026:
+
+     - The CCD mount puts the detectors 0.75 mm closer to the axis of
+       symmetry than ESIS-I's, at :math:`r = 107.25` mm.
+     - The gratings are moved 0.35 mm toward the field stop, to clear the
+       CCD mount.
+
+    With the radius and rulings of the gratings fixed by their drawing, the
+    lines are put back on the detector by turning the gratings about
+    :math:`y`, 45.1 arcseconds more than the 2024 design, which leaves the
+    central rays of Ne VII and Si XII 17 microns further out than it did and
+    the image centered. The grating magnifies the field stop about four
+    times, so moving it 0.35 mm moves the focus about 6 mm, and the
+    detectors are moved 6.11 mm further from the gratings to the new focus,
+    where the RMS spot radius is 1.78 microns, as small as before.
 
     Parameters
     ----------
@@ -585,13 +602,10 @@ def design_single(
         seed=seed,
     )
 
-    yaw_grating = -2.42796088e00 * u.deg
     c0 = 5.57902824e-04 * u.mm
     c1 = -1.79596543e-05 * u.um / u.mm
     c2 = -1.67614260e-07 * u.um / u.mm**2
     radius_grating = -9.24015556e02 * u.mm
-
-    result.grating.yaw = yaw_grating
 
     # The uncertainty of the new grating is not known yet,
     # so it is exactly as designed.
@@ -600,6 +614,20 @@ def design_single(
     coefficients[1] = c1
     coefficients[2] = c2
     result.grating.sag.radius = radius_grating
+
+    # Where the mounts modeled in CAD in December 2026 put the detectors and
+    # the gratings. The field stop is at larger z than the gratings, and the
+    # detectors at larger z still.
+    grating = result.grating
+    sensor = result.camera.sensor
+    sensor.distance_radial = 107.25 * u.mm
+    grating.translation.z = grating.translation.z + 0.35 * u.mm
+
+    # Pointing and focus found by turning the gratings to put the central
+    # rays of the two lines back where the 2024 design put them on average,
+    # and moving the detectors along z to the smallest spots.
+    grating.yaw = -2.44048988 * u.deg
+    sensor.translation.z = sensor.translation.z + 6.1104 * u.mm
 
     return result
 
