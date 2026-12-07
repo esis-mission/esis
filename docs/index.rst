@@ -129,7 +129,10 @@ Features
   (:func:`esis.data.synth.scene_aia`), IRIS
   (:func:`esis.data.synth.scene_iris`), and SOHO/SUMER
   (:func:`esis.flights.f1.data.synth.scene_sumer`) observations, for validating
-  the forward model against a known truth and training inversions.
+  the forward model against a known truth and training inversions,
+  which :func:`esis.data.synth.frames` cuts into the frames of a training set,
+  and the grid which every inversion of the images uses
+  (:func:`esis.flights.f1.data.coordinates_level_4`).
 - Flight-specific configurations for both the 2019 flight
   (:mod:`esis.flights.f1`) and the planned 2027 flight
   (:mod:`esis.flights.f2`), including the :mod:`esis.nsroc` timelines.
