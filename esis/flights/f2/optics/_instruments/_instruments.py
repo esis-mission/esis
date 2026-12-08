@@ -629,14 +629,16 @@ def design_single(
     grating.yaw = -2.44048988 * u.deg
     sensor.translation.z = sensor.translation.z + 6.1104 * u.mm
 
-    # Where the CAD of December 2026 puts the filters: 1.84 mm along their
-    # own normals toward the detectors, then 0.71 mm radially inward.
-    # The filters do not bend the rays, so they need no realignment.
+    # Where the CAD of December 2026 puts the filters: 1.84 + 0.025 mm along
+    # their own normals toward the detectors, then 0.71 + 0.23 mm radially
+    # inward, which centers the shadow of each filter on its detector.
+    # The filters do not bend the rays, so they need no realignment, and
+    # they are already normal to the beam, so they keep their tilt.
     filt = result.filter
-    normal_radial = 1.84 * u.mm * np.sin(filt.yaw)
-    normal_z = 1.84 * u.mm * np.cos(filt.yaw)
-    filt.distance_radial = filt.distance_radial + normal_radial - 0.71 * u.mm
-    filt.translation.z = filt.translation.z + normal_z
+    normal = 1.865 * u.mm
+    filt.distance_radial = filt.distance_radial + normal * np.sin(filt.yaw)
+    filt.distance_radial = filt.distance_radial - 0.94 * u.mm
+    filt.translation.z = filt.translation.z + normal * np.cos(filt.yaw)
 
     return result
 
