@@ -269,6 +269,18 @@ def test_design_single_mounts():
         assert _radius_spot(moved) > radius
 
 
+def test_design_single_filter_clear():
+    """Check the filters, where the mounts put them, stop none of the light."""
+    system = esis.flights.f2.optics.design_single(num_distribution=0).system
+    names = [surface.name for surface in system.surfaces_all]
+    rays = system.raytrace(efficiency=False).outputs
+    unvignetted = na.as_named_array(rays.unvignetted)
+    reaching = unvignetted[dict(surface=names.index("grating"))]
+    passing = unvignetted[dict(surface=names.index("filter"))]
+    assert np.any(reaching)
+    assert np.all(passing == reaching)
+
+
 @pytest.mark.parametrize("num_distribution", [0, 11])
 def test_design(num_distribution: int):
     result = esis.flights.f2.optics.design(
