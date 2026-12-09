@@ -632,15 +632,46 @@ def design_single(
     # Where the CAD of December 2026 puts the filters: 1.84 + 0.025 mm along
     # their own normals toward the detectors, then 0.71 + 0.23 mm radially
     # inward, which centers the shadow of each filter on its detector.
-    # The filters do not bend the rays, so they need no realignment, and
-    # they are already normal to the beam, so they keep their tilt.
+    # The filters do not bend the rays, so they need no realignment.
     filt = result.filter
     normal = 1.865 * u.mm
     filt.distance_radial = filt.distance_radial + normal * np.sin(filt.yaw)
     filt.distance_radial = filt.distance_radial - 0.94 * u.mm
     filt.translation.z = filt.translation.z + normal * np.cos(filt.yaw)
 
+    # Turn each filter about its vertex to face the beam, along the line from
+    # the vertex of its grating to the vertex of its detector, as designed:
+    # the mount of the filter does not follow where the detector might be.
+    filt.yaw = _yaw_beam(result)
+
     return result
+
+
+def _yaw_beam(instrument: esis.optics.Instrument) -> na.AbstractScalar:
+    """
+    Find the yaw that turns the filters normal to the beam.
+
+    The beam runs from the vertex of each grating to the vertex of its
+    detector, where they are designed to be.
+
+    Parameters
+    ----------
+    instrument
+        The instrument whose gratings and detectors set the beam.
+
+    Returns
+    -------
+    na.AbstractScalar
+        The angle of the beam from the axis of symmetry, toward the outside.
+    """
+    t_system = instrument.transformation
+    zero = na.Cartesian3dVectorArray() * u.mm
+    grating = t_system(instrument.grating.transformation(zero))
+    sensor = t_system(instrument.camera.sensor.transformation(zero))
+    direction = sensor - grating
+    outward = sensor.xy / sensor.xy.length
+    radial = direction.x * outward.x + direction.y * outward.y
+    return na.nominal(np.arctan2(radial, direction.z)).to(u.deg)
 
 
 def design(

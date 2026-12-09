@@ -282,6 +282,24 @@ def test_design_single_filter_clear():
 
 
 @pytest.mark.parametrize("num_distribution", [0, 11])
+def test_design_single_filter_normal(num_distribution: int):
+    """Check each filter faces along the designed line from grating to detector."""
+    design = esis.flights.f2.optics.design_single(num_distribution=num_distribution)
+    t_system = design.transformation
+    zero = na.Cartesian3dVectorArray() * u.mm
+    unit_z = na.Cartesian3dVectorArray(0, 0, 1) * u.mm
+    filt = design.filter.transformation
+    normal = t_system(filt(unit_z)) - t_system(filt(zero))
+    grating = t_system(design.grating.transformation(zero))
+    sensor = t_system(design.camera.sensor.transformation(zero))
+    beam = sensor - grating
+    cos = (normal @ beam) / (normal.length * beam.length)
+    angle = np.arccos(np.minimum(cos, 1)).to(u.arcsec)
+    assert not isinstance(design.filter.yaw, na.AbstractUncertainScalarArray)
+    assert np.all(na.nominal(angle) < 1e-3 * u.arcsec)
+
+
+@pytest.mark.parametrize("num_distribution", [0, 11])
 def test_design(num_distribution: int):
     result = esis.flights.f2.optics.design(
         num_distribution=num_distribution,
