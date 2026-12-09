@@ -542,6 +542,13 @@ def design_single(
     detectors are moved 6.11 mm further from the gratings to the new focus,
     where the RMS spot radius is 1.78 microns, as small as before.
 
+    The filters were then put where the CAD puts them: 1.865 mm along their
+    own normals toward the detectors and 0.94 mm closer to the axis, which
+    centers the shadow of each filter's clear aperture on its detector to
+    within 0.05 mm. Each filter is turned about its vertex to face along the
+    line from the vertex of its grating to the vertex of its detector, 2.135
+    degrees from the axis, and the beam stays inside its clear aperture.
+
     Parameters
     ----------
     grid
