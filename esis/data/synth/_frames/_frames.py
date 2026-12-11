@@ -1,3 +1,4 @@
+import math
 import numpy as np
 import astropy.units as u
 import named_arrays as na
@@ -5,6 +6,62 @@ import named_arrays as na
 __all__ = [
     "frames",
 ]
+
+_tolerance = 1e-9
+"""
+How far the middle of a cell may be from an edge of a rectangle and still be
+taken to lie on it, as a fraction of the shorter step of the grid of the scene.
+"""
+
+
+def _matrix(
+    step_x: na.AbstractCartesian2dVectorArray,
+    step_y: na.AbstractCartesian2dVectorArray,
+) -> na.Cartesian2dMatrixArray:
+    """
+    Return the matrix whose columns are the steps of a grid along its two axes.
+
+    Parameters
+    ----------
+    step_x
+        The step from one vertex to the next along the first axis.
+    step_y
+        The step from one vertex to the next along the second axis.
+    """
+    return na.Cartesian2dMatrixArray(
+        x=na.Cartesian2dVectorArray(step_x.x, step_y.x),
+        y=na.Cartesian2dVectorArray(step_x.y, step_y.y),
+    )
+
+
+def _index(
+    position: na.AbstractCartesian2dVectorArray,
+    origin: na.AbstractCartesian2dVectorArray,
+    step_x: na.AbstractCartesian2dVectorArray,
+    step_y: na.AbstractCartesian2dVectorArray,
+) -> na.Cartesian2dVectorArray:
+    """
+    Return the indices of the vertex which a linear fit of a grid puts somewhere.
+
+    The indices along the first and second axes of the grid are the
+    :math:`x` and :math:`y` components of the result.
+    They are not rounded, so they can lie between vertices and beyond the grid.
+
+    Parameters
+    ----------
+    position
+        The position to find the indices of.
+    origin
+        The position of the first vertex.
+    step_x
+        The step from one vertex to the next along the first axis.
+    step_y
+        The step from one vertex to the next along the second axis.
+    """
+    index = _matrix(step_x, step_y).inverse @ (position - origin)
+    if na.unit(index) is not None:
+        index = index.to(u.dimensionless_unscaled)
+    return index.value
 
 
 def _affine(
@@ -15,14 +72,15 @@ def _affine(
     na.AbstractCartesian2dVectorArray,
     na.AbstractCartesian2dVectorArray,
     na.AbstractCartesian2dVectorArray,
-    na.AbstractScalar,
+    float,
 ]:
     """
     Fit the positions of the vertices of a grid with a linear function of their indices.
 
     Returns the position of the first vertex, the step from one vertex to the
-    next along each axis, and the largest distance of a vertex from the fit,
-    as a number of the shorter of the two steps.
+    next along each axis, and how far the grid strays from the fit:
+    the largest difference between an index of a vertex and the index which
+    the fit gives to its position.
 
     Parameters
     ----------
@@ -44,40 +102,9 @@ def _affine(
     step_x = ((position - mean) * deviation_x).mean(axes) / (deviation_x**2).mean()
     step_y = ((position - mean) * deviation_y).mean(axes) / (deviation_y**2).mean()
     origin = mean - step_x * index_x.mean() - step_y * index_y.mean()
-    fit = origin + step_x * index_x + step_y * index_y
-    step = np.minimum(step_x.length, step_y.length)
-    residual = ((position - fit).length / step).max(axes)
-    return origin, step_x, step_y, residual
-
-
-def _index(
-    position: na.AbstractCartesian2dVectorArray,
-    origin: na.AbstractCartesian2dVectorArray,
-    step_x: na.AbstractCartesian2dVectorArray,
-    step_y: na.AbstractCartesian2dVectorArray,
-) -> tuple[na.AbstractScalar, na.AbstractScalar]:
-    """
-    Return the indices of the vertex which the fit of :func:`_affine` puts somewhere.
-
-    The indices are not rounded, so they can lie between vertices and beyond
-    the grid.
-
-    Parameters
-    ----------
-    position
-        The position to find the indices of.
-    origin
-        The position of the first vertex.
-    step_x
-        The step from one vertex to the next along the first axis.
-    step_y
-        The step from one vertex to the next along the second axis.
-    """
-    d = position - origin
-    determinant = step_x.x * step_y.y - step_x.y * step_y.x
-    index_x = (d.x * step_y.y - d.y * step_y.x) / determinant
-    index_y = (step_x.x * d.y - step_x.y * d.x) / determinant
-    return index_x, index_y
+    index = _index(position, origin, step_x, step_y)
+    residual = np.maximum(np.abs(index.x - index_x), np.abs(index.y - index_y))
+    return origin, step_x, step_y, float(residual.max().ndarray)
 
 
 def frames(
@@ -109,6 +136,9 @@ def frames(
     and a cell beyond the edge of the scene but inside the rectangle
     is not a number (NaN), since the scene did not observe it.
     The cells beyond the edge of the scene continue its grid.
+    A cell whose middle lies on an edge of the rectangle is inside it only if
+    that edge is the left or the bottom one,
+    so that whether it is inside is not left to the rounding of the rotation.
 
     The frames are along the axes of `center`, `angle`, and `mirror`,
     which broadcast against one another,
@@ -117,6 +147,11 @@ def frames(
     two of its axes, such as those of
     :func:`~esis.data.synth.scene_sumer_observation`
     or :func:`~esis.data.synth.scene_iris`, and need not be observed by ESIS-I.
+    The frames are a :class:`named_arrays.FunctionArray` of the inputs and the
+    outputs of the scene alone:
+    the fields of a subclass, such as the exposure time of each raster step
+    of an observation by SUMER, are laid out on the cells of the scene and not
+    of the frames, so they are left behind.
 
     Parameters
     ----------
@@ -127,6 +162,9 @@ def frames(
         but the further it is from a linear function of the indices of the
         vertices, the more cells each frame holds,
         since the cells near each rectangle are found from a linear fit.
+        Every other input which varies along the two axes of the cells
+        is given on either the cells or their vertices,
+        and is carried along with them.
     size
         The width and height of the rectangle of each frame.
         If a scalar, the rectangle is a square.
@@ -149,8 +187,11 @@ def frames(
     Raises
     ------
     ValueError
-        If the grid of the scene is so far from a linear function of the
-        indices of its vertices that the cells near a rectangle are not found.
+        If the positions of the scene are not one more than its cells along
+        each axis,
+        if an input which varies along an axis of the cells is neither the
+        number of cells nor the number of vertices along it,
+        or if the middle of no cell lies inside the rectangle of a frame.
 
     Examples
     --------
@@ -201,45 +242,60 @@ def frames(
     axis_y = axis_detector_y
     axes = (axis_x, axis_y)
 
+    inputs = scene.inputs
+    outputs = scene.outputs
+    position = inputs.position
+    num = {axis_x: outputs.shape[axis_x], axis_y: outputs.shape[axis_y]}
+
+    shape = position.shape
+    for axis in axes:
+        if shape.get(axis) != num[axis] + 1:
+            raise ValueError(
+                f"The positions of the scene must be those of the vertices of "
+                f"its cells, {num[axis] + 1} along {axis!r}, "
+                f"but there are {shape.get(axis)}."
+            )
+
     if not isinstance(size, na.AbstractCartesian2dVectorArray):
         size = na.Cartesian2dVectorArray(size, size)
     angle = na.as_named_array(angle)
     mirror = na.as_named_array(mirror)
 
-    inputs = scene.inputs
-    outputs = scene.outputs
-    position = inputs.position
-    num_x = outputs.shape[axis_x]
-    num_y = outputs.shape[axis_y]
-
     origin, step_x, step_y, residual = _affine(position, axis_x, axis_y)
     if center is None:
-        center = origin + step_x * num_x / 2 + step_y * num_y / 2
+        center = origin + step_x * num[axis_x] / 2 + step_y * num[axis_y] / 2
+    if na.unit(position) is not None:
+        unit = na.unit_normalized(position)
+        center = center.to(unit)
+        size = size.to(unit)
+
+    # the scene is mirrored, then rotated
+    reflection = na.Cartesian2dMatrixArray(
+        x=na.Cartesian2dVectorArray(np.where(mirror, -1, 1), 0),
+        y=na.Cartesian2dVectorArray(0, 1),
+    )
+    transformation = na.Cartesian2dRotationMatrixArray(angle) @ reflection
 
     # the corners of each rectangle, carried back into the scene
-    sign = na.ScalarArray(np.array([-1, 1]), axes="_corner_x")
     corner = na.Cartesian2dVectorArray(
-        x=sign * size.x / 2,
-        y=na.ScalarArray(np.array([-1, 1]), axes="_corner_y") * size.y / 2,
+        x=(2 * na.arange(0, 2, axis="_corner_x") - 1) * size.x / 2,
+        y=(2 * na.arange(0, 2, axis="_corner_y") - 1) * size.y / 2,
     )
-    cos = np.cos(angle)
-    sin = np.sin(angle)
-    corner_x = cos * corner.x + sin * corner.y
-    corner_y = -sin * corner.x + cos * corner.y
-    corner = center + na.Cartesian2dVectorArray(
-        x=np.where(mirror, -corner_x, corner_x),
-        y=corner_y,
-    )
-    index_x, index_y = _index(corner, origin, step_x, step_y)
+    corner = center + transformation.inverse @ corner
+    # the product with a matrix skips its zeros, so without a rotation each
+    # index may not vary along both axes of the corners
+    index_corner = _index(corner, origin, step_x, step_y).broadcasted
 
-    # the cells around each rectangle, with room for how far the grid is
-    # from the linear fit, the same number for every frame
-    margin = int(np.ceil(na.as_named_array(residual).max().ndarray)) + 1
+    # the cells around each rectangle, the same number for every frame,
+    # with a margin for how far the grid strays from the fit:
+    # a cell inside a rectangle is never more than that from where the fit
+    # puts it, so it is always within the margin
+    margin = math.ceil(residual) + 1
     axes_corner = ("_corner_x", "_corner_y")
-    start_x = np.floor(index_x.min(axes_corner)).astype(int) - margin
-    start_y = np.floor(index_y.min(axes_corner)).astype(int) - margin
-    stop_x = np.ceil(index_x.max(axes_corner)).astype(int) + margin
-    stop_y = np.ceil(index_y.max(axes_corner)).astype(int) + margin
+    start_x = np.floor(index_corner.x.min(axes_corner)).astype(int) - margin
+    start_y = np.floor(index_corner.y.min(axes_corner)).astype(int) - margin
+    stop_x = np.ceil(index_corner.x.max(axes_corner)).astype(int) + margin
+    stop_y = np.ceil(index_corner.y.max(axes_corner)).astype(int) + margin
     num_frame_x = int((stop_x - start_x).max().ndarray)
     num_frame_y = int((stop_y - start_y).max().ndarray)
     # a frame which needs fewer cells has the spare ones split between its
@@ -247,91 +303,101 @@ def frames(
     start_x = start_x - (num_frame_x - (stop_x - start_x)) // 2
     start_y = start_y - (num_frame_y - (stop_y - start_y)) // 2
 
-    # a mirrored frame takes the cells of the scene in reverse order,
-    # so that its cells are not turned inside out
-    cell_x = na.arange(0, num_frame_x, axis=axis_x)
-    cell_y = na.arange(0, num_frame_y, axis=axis_y)
+    # the indices of the vertices of the scene which become those of each
+    # frame, where a mirrored frame takes them in reverse order, so that its
+    # cells are not turned inside out
     vertex_x = na.arange(0, num_frame_x + 1, axis=axis_x)
     vertex_y = na.arange(0, num_frame_y + 1, axis=axis_y)
-    index_cell_x = np.where(
-        mirror, start_x + num_frame_x - 1 - cell_x, start_x + cell_x
-    )
-    index_cell_y = start_y + cell_y
-    index_vertex_x = np.where(
-        mirror, start_x + num_frame_x - vertex_x, start_x + vertex_x
-    )
-    index_vertex_y = start_y + vertex_y
-
-    clipped_cell_x = np.clip(index_cell_x, 0, num_x - 1)
-    clipped_cell_y = np.clip(index_cell_y, 0, num_y - 1)
-    clipped_vertex_x = np.clip(index_vertex_x, 0, num_x)
-    clipped_vertex_y = np.clip(index_vertex_y, 0, num_y)
+    vertex = {
+        axis_x: np.where(mirror, start_x + num_frame_x - vertex_x, start_x + vertex_x),
+        axis_y: start_y + vertex_y,
+    }
+    vertex_clipped = {axis: np.clip(vertex[axis], 0, num[axis]) for axis in axes}
 
     # the vertices beyond the edge of the scene continue its grid
-    position = position[{axis_x: clipped_vertex_x, axis_y: clipped_vertex_y}]
-    position = position + (index_vertex_x - clipped_vertex_x) * step_x
-    position = position + (index_vertex_y - clipped_vertex_y) * step_y
+    position = position[vertex_clipped]
+    position = position + (vertex[axis_x] - vertex_clipped[axis_x]) * step_x
+    position = position + (vertex[axis_y] - vertex_clipped[axis_y]) * step_y
+    position = transformation @ (position - center)
 
-    d = position - center
-    dx = np.where(mirror, -d.x, d.x)
-    position = na.Cartesian2dVectorArray(
-        x=cos * dx - sin * d.y,
-        y=sin * dx + cos * d.y,
+    middle = position.cell_centers(axes)
+    half = size / 2
+    tolerance = _tolerance * np.minimum(step_x.length, step_y.length)
+    inside = (
+        (-half.x - tolerance <= middle.x)
+        & (middle.x < half.x - tolerance)
+        & (-half.y - tolerance <= middle.y)
+        & (middle.y < half.y - tolerance)
     )
+    if not np.all(inside.any(axes)):
+        raise ValueError(
+            "The middle of no cell of the scene lies inside the rectangle "
+            "of a frame, so the frame is empty."
+        )
+
+    # the cells which are outside every rectangle are left out
+    cells = dict()
+    vertices = dict()
+    for axis in axes:
+        lit = inside.any(tuple(a for a in inside.shape if a != axis))
+        index_lit = na.arange(0, lit.shape[axis], axis=axis)
+        start = int(np.where(lit, index_lit, lit.shape[axis]).min().ndarray)
+        stop = int(np.where(lit, index_lit, -1).max().ndarray) + 1
+        cells[axis] = slice(start, stop)
+        vertices[axis] = slice(start, stop + 1)
+    inside = inside[cells]
+    position = position[vertices]
+    vertex = {axis: vertex[axis][vertices] for axis in axes}
+    vertex_clipped = {axis: vertex_clipped[axis][vertices] for axis in axes}
+
+    # each cell of a frame is the cell of the scene between its two vertices,
+    # whose index is the lesser of theirs
+    cell = {
+        axis: np.minimum(
+            vertex[axis][{axis: slice(None, ~0)}],
+            vertex[axis][{axis: slice(1, None)}],
+        )
+        for axis in axes
+    }
+    cell_clipped = {axis: np.clip(cell[axis], 0, num[axis] - 1) for axis in axes}
 
     unit = na.unit(outputs)
     nan = np.nan if unit is None else np.nan * unit
     zero = 0 if unit is None else 0 * unit
-    observed = (index_cell_x == clipped_cell_x) & (index_cell_y == clipped_cell_y)
-    values = outputs[{axis_x: clipped_cell_x, axis_y: clipped_cell_y}]
-    values = np.where(observed, values, nan)
-
-    middle = position.cell_centers(axes)
-    inside = (np.abs(middle.x) <= size.x / 2) & (np.abs(middle.y) <= size.y / 2)
-    values = np.where(inside, values, zero)
+    observed = (cell[axis_x] == cell_clipped[axis_x]) & (
+        cell[axis_y] == cell_clipped[axis_y]
+    )
+    # the values are gathered once and filled in place, so that no second
+    # copy of every frame is made
+    values = outputs[cell_clipped]
+    values[~inside] = zero
+    values[inside & ~observed] = nan
 
     # the other inputs which vary across the scene, such as the time of each
     # raster step, are taken from the nearest cell or vertex of the scene
-    indices_cell = {axis_x: clipped_cell_x, axis_y: clipped_cell_y}
-    indices_vertex = {axis_x: clipped_vertex_x, axis_y: clipped_vertex_y}
     components = dict(position=position)
     for name, component in inputs.components.items():
         if name == "position":
             continue
         shape = na.shape(component)
-        index = dict()
-        for axis, num in ((axis_x, num_x), (axis_y, num_y)):
-            if shape.get(axis) == num:
-                index[axis] = indices_cell[axis]
-            elif shape.get(axis) == num + 1:
-                index[axis] = indices_vertex[axis]
-        if index:
-            component = component[index]
+        indices = dict()
+        for axis in axes:
+            if axis not in shape:
+                continue
+            if shape[axis] == num[axis]:
+                indices[axis] = cell_clipped[axis]
+            elif shape[axis] == num[axis] + 1:
+                indices[axis] = vertex_clipped[axis]
+            else:
+                raise ValueError(
+                    f"The input {name!r} of the scene has {shape[axis]} "
+                    f"elements along {axis!r}, which is neither the number of "
+                    f"its cells, {num[axis]}, nor of their vertices, "
+                    f"{num[axis] + 1}."
+                )
+        if indices:
+            component = component[indices]
         components[name] = component
-
-    # the cells which are outside every rectangle are left out,
-    # and the margin must be among them
-    for axis in axes:
-        lit = inside.any(tuple(a for a in inside.shape if a != axis))
-        lit = lit.ndarray_aligned((axis,))
-        if lit[0] or lit[~0]:
-            raise ValueError(
-                f"The grid of the scene is too far from regular "
-                f"along {axis!r} for the cells near each frame to be found."
-            )
-        where = np.flatnonzero(lit)
-        if where.size:
-            start = int(where[0])
-            stop = int(where[~0]) + 1
-        else:
-            start = stop = 0
-        values = values[{axis: slice(start, stop)}]
-        for name, component in components.items():
-            num = na.shape(component).get(axis)
-            if num == lit.size:
-                components[name] = component[{axis: slice(start, stop)}]
-            elif num == lit.size + 1:
-                components[name] = component[{axis: slice(start, stop + 1)}]
 
     return na.FunctionArray(
         inputs=inputs.replace(**components),

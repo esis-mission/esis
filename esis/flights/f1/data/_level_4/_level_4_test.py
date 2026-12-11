@@ -26,7 +26,7 @@ def test_coordinates_level_4(
     num_y: int,
     velocity_max: u.Quantity,
     num_velocity: int,
-):
+) -> None:
     """
     Check the shape, the pitch, and the extent of the grid.
 
@@ -69,7 +69,7 @@ def test_coordinates_level_4(
     assert np.allclose(y[:, 0] + y[:, ~0], 0 * u.arcsec, atol=1e-9 * u.arcsec)
 
 
-def test_coordinates_level_4_lines():
+def test_coordinates_level_4_lines() -> None:
     """An array of rest wavelengths gives a grid for each line."""
     wavelength_rest = na.ScalarArray([584.3, 629.7] * u.AA, axes="line")
     result = esis.flights.f1.data.coordinates_level_4(
@@ -79,3 +79,59 @@ def test_coordinates_level_4_lines():
     wavelength = result.wavelength
     assert wavelength.shape == {"line": 2, "velocity": 25}
     assert np.allclose(result.velocity[{"line": 0}], result.velocity[{"line": 1}])
+
+
+@pytest.mark.parametrize(
+    argnames="field",
+    argvalues=[
+        na.ScalarArray(30 * u.arcsec),
+        na.Cartesian2dVectorArray(na.ScalarArray(30 * u.arcsec), 30 * u.arcsec),
+    ],
+)
+def test_coordinates_level_4_named(
+    field: na.AbstractScalar | na.AbstractCartesian2dVectorArray,
+) -> None:
+    """
+    A field given as a named array gives the same grid as one given as a quantity.
+
+    Parameters
+    ----------
+    field
+        The width and height of the grid, 30 arcseconds.
+    """
+    result = esis.flights.f1.data.coordinates_level_4(field=field)
+    expected = esis.flights.f1.data.coordinates_level_4(field=30 * u.arcsec)
+    assert result.position.shape == expected.position.shape
+    assert np.allclose(result.position.explicit, expected.position.explicit)
+
+
+@pytest.mark.parametrize(
+    argnames="kwargs",
+    argvalues=[
+        pytest.param(dict(field=0 * u.arcsec), id="field-zero"),
+        pytest.param(dict(field=-5 * u.arcsec), id="field-negative"),
+        pytest.param(
+            dict(field=na.Cartesian2dVectorArray(10, -5) * u.arcsec),
+            id="height-negative",
+        ),
+        pytest.param(
+            dict(field=na.ScalarArray([10, 20] * u.arcsec, axes="field")),
+            id="field-array",
+        ),
+        pytest.param(
+            dict(field=10 * u.arcsec, velocity_max=-1 * u.km / u.s),
+            id="velocity-negative",
+        ),
+    ],
+)
+def test_coordinates_level_4_error(kwargs: dict) -> None:
+    """
+    A field or a largest speed which is not a positive scalar is refused.
+
+    Parameters
+    ----------
+    kwargs
+        The arguments of :func:`esis.flights.f1.data.coordinates_level_4`.
+    """
+    with pytest.raises(ValueError):
+        esis.flights.f1.data.coordinates_level_4(**kwargs)

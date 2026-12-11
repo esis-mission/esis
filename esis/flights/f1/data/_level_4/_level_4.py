@@ -1,4 +1,4 @@
-import numpy as np
+import math
 import astropy.units as u
 import named_arrays as na
 from ...spectrum import O_V
@@ -12,19 +12,6 @@ _tolerance = 1e-9
 How far a ratio of an extent to a pitch may be above a whole number and still
 be taken as that number of cells, so that rounding does not add a cell.
 """
-
-
-def _num(ratio: u.Quantity | float) -> int:
-    """
-    Return the least number of cells which span an extent, from its ratio to the pitch.
-
-    Parameters
-    ----------
-    ratio
-        The extent divided by the pitch of the cells.
-    """
-    ratio = u.Quantity(ratio).to_value(u.dimensionless_unscaled)
-    return max(int(np.ceil(ratio - _tolerance)), 1)
 
 
 def coordinates_level_4(
@@ -61,9 +48,11 @@ def coordinates_level_4(
         The width and height of the grid,
         which is widened to a whole number of cells.
         If a scalar, the grid is square.
+        Each must be positive.
     velocity_max
         The largest speed the grid holds, toward or away from the observer,
         which is widened to a whole number of bins.
+        It must be positive.
     pitch_field
         The width of each cell in the field of view.
     pitch_velocity
@@ -81,6 +70,12 @@ def coordinates_level_4(
     axis_field_y
         The logical axis corresponding to changes in the :math:`y` coordinate
         of the field.
+
+    Raises
+    ------
+    ValueError
+        If the width, the height, or the largest speed is not a positive
+        scalar.
 
     Examples
     --------
@@ -109,7 +104,25 @@ def coordinates_level_4(
     if not isinstance(field, na.AbstractCartesian2dVectorArray):
         field = na.Cartesian2dVectorArray(field, field)
 
-    num_velocity = _num(2 * velocity_max / pitch_velocity)
+    # the number of bins of velocity and of cells along x and y
+    extents = {
+        "`velocity_max`": (velocity_max, 2 * velocity_max / pitch_velocity),
+        "The width of `field`": (field.x, field.x / pitch_field),
+        "The height of `field`": (field.y, field.y / pitch_field),
+    }
+    num = []
+    for name, (extent, ratio) in extents.items():
+        ratio = na.as_named_array(ratio)
+        if ratio.shape:
+            raise ValueError(
+                f"{name} must be a scalar, but it has the shape {ratio.shape}."
+            )
+        ratio = u.Quantity(ratio.ndarray).to_value(u.dimensionless_unscaled)
+        if not ratio > 0:
+            raise ValueError(f"{name} must be positive, but it is {extent}.")
+        num.append(math.ceil(ratio - _tolerance))
+    num_velocity, num_x, num_y = num
+
     limit_velocity = num_velocity * pitch_velocity / 2
     velocity = na.linspace(
         start=-limit_velocity,
@@ -118,8 +131,6 @@ def coordinates_level_4(
         num=num_velocity + 1,
     )
 
-    num_x = _num(field.x / pitch_field)
-    num_y = _num(field.y / pitch_field)
     half = na.Cartesian2dVectorArray(num_x, num_y) * pitch_field / 2
     position = na.Cartesian2dVectorLinearSpace(
         start=-half,
