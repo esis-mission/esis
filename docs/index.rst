@@ -124,12 +124,15 @@ Features
 - A data-reduction pipeline organized by processing level, from the raw FITS
   files (:class:`esis.data.Level_0`) to calibrated maps of the photons incident
   on each sensor (:class:`esis.data.Level_1`), with bias and dark subtraction
-  and cosmic-ray removal.
+  and cosmic-ray removal, and the grid of the Level-4 cubes which the images
+  are inverted onto (:func:`esis.flights.f1.data.coordinates_level_4`).
 - Synthetic solar scenes assembled from SDO/AIA
   (:func:`esis.data.synth.scene_aia`), IRIS
   (:func:`esis.data.synth.scene_iris`), and SOHO/SUMER
   (:func:`esis.flights.f1.data.synth.scene_sumer`) observations, for validating
-  the forward model against a known truth and training inversions.
+  the forward model against a known truth and training inversions,
+  and a function which cuts a scene into the frames of a training set
+  (:func:`esis.data.synth.frames`).
 - Flight-specific configurations for both the 2019 flight
   (:mod:`esis.flights.f1`) and the planned 2027 flight
   (:mod:`esis.flights.f2`), including the :mod:`esis.nsroc` timelines.
