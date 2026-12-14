@@ -1,79 +1,91 @@
 name: Preview Cleanup
 
 permissions:
-  contents: write
   pull-requests: read
 
 on:
-  pull_request_target:
+  # GitHub blocks pull_request_target in public repositories since
+  # 2026-12-02, so this listens to pull_request instead. That event gives
+  # the deploy key only to pull requests from branches of this repository,
+  # but those are the only ones with previews, since the docs workflow needs
+  # the same key to publish one.
+  pull_request:
     types:
       - closed
-  # GitHub cannot rerun a run that failed to start, so this removes the
-  # preview of a pull request whose cleanup did not happen
+  # A cleanup can fail to start, or be cancelled while it waits behind a
+  # deploy (see the concurrency group below), so once a day this also
+  # removes whatever previews were left behind.
+  schedule:
+    - cron: "23 9 * * *"
   workflow_dispatch:
-    inputs:
-      pull_request:
-        description: The number of the pull request whose preview to remove
-        required: true
-        type: number
 
 jobs:
   cleanup:
+    # a pull request from a fork has no preview to remove
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     # Every deploy to esis-pr-previews force-pushes a single commit, so two at
     # once would undo each other. This group, shared with the deploy-preview
-    # job of docs.yml, runs them one at a time.
+    # job of docs.yml, runs them one at a time. GitHub keeps only the newest
+    # job waiting in a group, so a cleanup can be cancelled while it waits,
+    # which the next one makes up for.
     concurrency:
       group: esis-pr-previews
       cancel-in-progress: false
     steps:
 
-      - name: Checkout repository
+      # Removing a preview changes only the top tree of esis-pr-previews, so
+      # this fetches the trees without the files of the previews (about 2 GB).
+      - name: Fetch the previews
         uses: actions/checkout@v4
-
-      - run: mkdir -p empty_dir
-
-      # The branch name goes through the environment rather than into the
-      # script, since anyone who opens a pull request chooses it.
-      - name: Url slug variable
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
-        run: |
-          ref=$(gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName)
-          echo "URL_SLUG=$NUMBER-$ref" >> "$GITHUB_ENV"
-
-      # A pull request closed before its documentation finished building has
-      # no preview to remove, and the deploy action fails rather than doing
-      # nothing when it is asked to delete what is not there. Any answer but
-      # "found" or "not found" (such as the 403 of a rate limit) fails the job,
-      # so that a preview is never left behind silently.
-      - name: Look for a preview to remove
-        id: preview
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-            --header "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/esis-mission/esis-pr-previews/contents/${URL_SLUG}")
-          echo "status $status for ${URL_SLUG}"
-          case "$status" in
-            200) echo "exists=true" >> "$GITHUB_OUTPUT" ;;
-            404) echo "exists=false" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::could not tell whether ${URL_SLUG} has a preview"; exit 1 ;;
-          esac
-
-      - name: Deploy
-        if: steps.preview.outputs.exists == 'true'
-        uses: JamesIves/github-pages-deploy-action@v4
         with:
-          folder: empty_dir
+          repository: esis-mission/esis-pr-previews
+          ref: main
           ssh-key: ${{ secrets.DEPLOY_KEY }}
-          repository-name: esis-mission/esis-pr-previews
-          branch: 'main'
-          clean: true
-          target-folder: ${{ env.URL_SLUG }}
-          commit-message: "Remove preview for PR ${{ env.URL_SLUG }}"
-          single-commit: true
-          git-config-name: esis-bot
-          git-config-email: roytsmart+esis-bot@gmail.com
+          path: previews
+          filter: blob:none
+          sparse-checkout: /README.md
+          sparse-checkout-cone-mode: false
+
+      # Each preview is a folder named after its pull request, as
+      # <number>-<branch>. This removes every such folder whose pull request
+      # is not open, and leaves everything else alone. Like the deploys, it
+      # pushes a single commit, and the lease makes the push fail rather than
+      # undo a deploy which got there first.
+      - name: Remove the previews of closed pull requests
+        working-directory: previews
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+            --limit 1000 --json number --jq '.[].number')
+          echo "open pull requests: ${open//$'\n'/ }"
+          old=$(git rev-parse HEAD)
+          git ls-tree -z "$old" > "$RUNNER_TEMP/tree"
+          keep=()
+          removed=()
+          while IFS= read -r -d '' entry; do
+            meta=${entry%%$'\t'*}
+            name=${entry#*$'\t'}
+            if [[ $meta == *" tree "* && $name =~ ^([0-9]+)- ]] \
+              && ! grep -qx "${BASH_REMATCH[1]}" <<< "$open"; then
+              removed+=("$name")
+            else
+              keep+=("$entry")
+            fi
+          done < "$RUNNER_TEMP/tree"
+          if [ ${#removed[@]} -eq 0 ]; then
+            echo "no previews to remove"
+            exit 0
+          fi
+          echo "removing:" "${removed[@]}"
+          tree=$(printf '%s\0' "${keep[@]}" | git mktree -z --missing)
+          commit=$(git -c user.name=esis-bot \
+            -c user.email=roytsmart+esis-bot@gmail.com \
+            commit-tree "$tree" \
+            -m "Remove the previews of closed pull requests" \
+            -m "$(printf '%s\n' "${removed[@]}")")
+          git push --force-with-lease="main:$old" origin "$commit:refs/heads/main"

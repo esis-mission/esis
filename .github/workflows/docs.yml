@@ -190,7 +190,7 @@ jobs:
       # Building the documentation takes long enough that a pull request can
       # be closed while it runs. The cleanup which removes the preview has
       # already happened by then, so publishing one now would leave it behind
-      # with nothing to ever remove it.
+      # until the daily cleanup.
       - name: Check the pull request is still open
         id: pull_request
         env:
