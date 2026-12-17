@@ -208,6 +208,97 @@ def test_design_single(num_distribution: int):
     _assert_grating_certain(result)
 
 
+def _radius_spot(instrument: esis.optics.abc.AbstractInstrument) -> u.Quantity:
+    """Measure the RMS spot radius, averaged over the field of view and both lines."""
+    rays = instrument.system.rayfunction(
+        wavelength=instrument.wavelength_physical,
+        field=na.Cartesian2dVectorLinearSpace(
+            start=-1,
+            stop=1,
+            axis=na.Cartesian2dVectorArray("field_x", "field_y"),
+            num=3,
+            centers=True,
+        ),
+        pupil=na.Cartesian2dVectorLinearSpace(
+            start=-1,
+            stop=1,
+            axis=na.Cartesian2dVectorArray("pupil_x", "pupil_y"),
+            num=21,
+            centers=True,
+        ),
+        efficiency=False,
+    )
+    position = rays.outputs.position
+    unvignetted = na.as_named_array(rays.outputs.unvignetted)
+    x = np.where(unvignetted, position.x, np.nan)
+    y = np.where(unvignetted, position.y, np.nan)
+    axis = ("pupil_x", "pupil_y")
+    variance = np.nanvar(x, axis=axis) + np.nanvar(y, axis=axis)
+    return np.nanmean(np.sqrt(variance)).ndarray
+
+
+def test_design_single_mounts():
+    """
+    Check the image is centered and in focus where the mounts put things.
+
+    With the detectors and gratings where the mounts put them, the image is
+    centered on the detector and in focus there.
+    """
+    design = esis.flights.f2.optics.design_single(num_distribution=0)
+    sensor = design.camera.sensor
+    assert sensor.distance_radial == 107.25 * u.mm
+
+    # the two lines straddle the middle of the detector, at the separation
+    # the dispersion of the gratings gives them
+    position = design.position_line()
+    x = position.x.ndarray
+    assert np.abs(x.mean()) < 10 * u.um
+    assert np.allclose(np.abs(x), 7.367 * u.mm, atol=10 * u.um)
+    assert np.all(np.abs(position.y.ndarray) < 1 * u.um)
+
+    # moving the detectors either way along z only blurs the image
+    radius = _radius_spot(design)
+    assert radius < 1.8 * u.um
+    z = sensor.translation.z
+    for dz in [-50, 50] * u.um:
+        moved = design.replace(
+            camera=design.camera.replace(
+                sensor=sensor.replace(translation=sensor.translation.replace(z=z + dz)),
+            ),
+        )
+        assert _radius_spot(moved) > radius
+
+
+def test_design_single_filter_clear():
+    """Check the filters, where the mounts put them, stop none of the light."""
+    system = esis.flights.f2.optics.design_single(num_distribution=0).system
+    names = [surface.name for surface in system.surfaces_all]
+    rays = system.raytrace(efficiency=False).outputs
+    unvignetted = na.as_named_array(rays.unvignetted)
+    reaching = unvignetted[dict(surface=names.index("grating"))]
+    passing = unvignetted[dict(surface=names.index("filter"))]
+    assert np.any(reaching)
+    assert np.all(passing == reaching)
+
+
+@pytest.mark.parametrize("num_distribution", [0, 11])
+def test_design_single_filter_normal(num_distribution: int):
+    """Check each filter faces along the designed line from grating to detector."""
+    design = esis.flights.f2.optics.design_single(num_distribution=num_distribution)
+    t_system = design.transformation
+    zero = na.Cartesian3dVectorArray() * u.mm
+    unit_z = na.Cartesian3dVectorArray(0, 0, 1) * u.mm
+    filt = design.filter.transformation
+    normal = t_system(filt(unit_z)) - t_system(filt(zero))
+    grating = t_system(design.grating.transformation(zero))
+    sensor = t_system(design.camera.sensor.transformation(zero))
+    beam = sensor - grating
+    cos = (normal @ beam) / (normal.length * beam.length)
+    angle = np.arccos(np.minimum(cos, 1)).to(u.arcsec)
+    assert not isinstance(design.filter.yaw, na.AbstractUncertainScalarArray)
+    assert np.all(na.nominal(angle) < 1e-3 * u.arcsec)
+
+
 @pytest.mark.parametrize("num_distribution", [0, 11])
 def test_design(num_distribution: int):
     result = esis.flights.f2.optics.design(

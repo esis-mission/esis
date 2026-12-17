@@ -522,8 +522,32 @@ def design_single(
     Load a single channel of the ESIS-II design.
 
     This model starts with :func:`~esis.flights.f2.optics.design_guess`
-    and modifies the grating yaw, radius, and VLS parameters to those
+    and modifies the grating radius and VLS parameters to those
     found by Jacob D. Parker in July 2024.
+
+    The gratings and detectors were then moved to fit the mounts modeled in
+    CAD in December 2026:
+
+     - The CCD mount puts the detectors 0.75 mm closer to the axis of
+       symmetry than ESIS-I's, at :math:`r = 107.25` mm.
+     - The gratings are moved 0.35 mm toward the field stop, to clear the
+       CCD mount.
+
+    With the radius and rulings of the gratings fixed by their drawing, the
+    lines are put back on the detector by turning the gratings about
+    :math:`y`, 45.1 arcseconds more than the 2024 design, which leaves the
+    central rays of Ne VII and Si XII 17 microns further out than it did and
+    the image centered. The grating magnifies the field stop about four
+    times, so moving it 0.35 mm moves the focus about 6 mm, and the
+    detectors are moved 6.11 mm further from the gratings to the new focus,
+    where the RMS spot radius is 1.78 microns, as small as before.
+
+    The filters were then put where the CAD puts them: 1.865 mm along their
+    own normals toward the detectors and 0.94 mm closer to the axis, which
+    centers the shadow of each filter's clear aperture on its detector to
+    within 0.05 mm. Each filter is turned about its vertex to face along the
+    line from the vertex of its grating to the vertex of its detector, 2.135
+    degrees from the axis, and the beam stays inside its clear aperture.
 
     Parameters
     ----------
@@ -585,13 +609,10 @@ def design_single(
         seed=seed,
     )
 
-    yaw_grating = -2.42796088e00 * u.deg
     c0 = 5.57902824e-04 * u.mm
     c1 = -1.79596543e-05 * u.um / u.mm
     c2 = -1.67614260e-07 * u.um / u.mm**2
     radius_grating = -9.24015556e02 * u.mm
-
-    result.grating.yaw = yaw_grating
 
     # The uncertainty of the new grating is not known yet,
     # so it is exactly as designed.
@@ -601,7 +622,63 @@ def design_single(
     coefficients[2] = c2
     result.grating.sag.radius = radius_grating
 
+    # Where the mounts modeled in CAD in December 2026 put the detectors and
+    # the gratings. The field stop is at larger z than the gratings, and the
+    # detectors at larger z still.
+    grating = result.grating
+    sensor = result.camera.sensor
+    sensor.distance_radial = 107.25 * u.mm
+    grating.translation.z = grating.translation.z + 0.35 * u.mm
+
+    # Pointing and focus found by turning the gratings to put the central
+    # rays of the two lines back where the 2024 design put them on average,
+    # and moving the detectors along z to the smallest spots.
+    grating.yaw = -2.44048988 * u.deg
+    sensor.translation.z = sensor.translation.z + 6.1104 * u.mm
+
+    # Where the CAD of December 2026 puts the filters: 1.84 + 0.025 mm along
+    # their own normals toward the detectors, then 0.71 + 0.23 mm radially
+    # inward, which centers the shadow of each filter on its detector.
+    # The filters do not bend the rays, so they need no realignment.
+    filt = result.filter
+    normal = 1.865 * u.mm
+    filt.distance_radial = filt.distance_radial + normal * np.sin(filt.yaw)
+    filt.distance_radial = filt.distance_radial - 0.94 * u.mm
+    filt.translation.z = filt.translation.z + normal * np.cos(filt.yaw)
+
+    # Turn each filter about its vertex to face the beam, along the line from
+    # the vertex of its grating to the vertex of its detector, as designed:
+    # the mount of the filter does not follow where the detector might be.
+    filt.yaw = _yaw_beam(result)
+
     return result
+
+
+def _yaw_beam(instrument: esis.optics.Instrument) -> na.AbstractScalar:
+    """
+    Find the yaw that turns the filters normal to the beam.
+
+    The beam runs from the vertex of each grating to the vertex of its
+    detector, where they are designed to be.
+
+    Parameters
+    ----------
+    instrument
+        The instrument whose gratings and detectors set the beam.
+
+    Returns
+    -------
+    na.AbstractScalar
+        The angle of the beam from the axis of symmetry, toward the outside.
+    """
+    t_system = instrument.transformation
+    zero = na.Cartesian3dVectorArray() * u.mm
+    grating = t_system(instrument.grating.transformation(zero))
+    sensor = t_system(instrument.camera.sensor.transformation(zero))
+    direction = sensor - grating
+    outward = sensor.xy / sensor.xy.length
+    radial = direction.x * outward.x + direction.y * outward.y
+    return na.nominal(np.arctan2(radial, direction.z)).to(u.deg)
 
 
 def design(
