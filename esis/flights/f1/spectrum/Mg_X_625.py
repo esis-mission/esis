@@ -14,6 +14,7 @@ __all__ = [
     "radiance_coronal_hole",
     "radiance_active_region",
     "radiance_active_region_cds",
+    "ratio_photons",
 ]
 
 wavelength = 624.941 * u.AA
@@ -35,4 +36,20 @@ Diagnostic Spectrometer :cite:p:`Harrison1995`.
 
 It is the same raster as
 :attr:`esis.flights.f1.spectrum.O_V.radiance_active_region_cds`.
+"""
+
+ratio_photons = 0.50399
+r"""
+The photons which this line emits for each photon of
+:math:`\text{Mg\,X}\;609\,\AA`,
+calculated by the Chianti Atomic Database :cite:p:`Dere1997`.
+
+The two lines decay from different levels, so their ratio depends on the
+plasma, but hardly: this is its value at :math:`10^{6.05}` K, where
+:math:`\text{Mg\,X}` is most abundant, and it changes by less than 0.1% from
+:math:`10^{5.85}` to :math:`10^{6.25}` K, and not in its first five figures
+with the density, from :math:`10^8` to :math:`10^{10}` electrons per cubic
+centimeter.
+It is not the ratio of the radiances of :cite:t:`Vernazza1978`, whose
+:math:`609\,\AA` line is blended with :math:`\text{O\,IV}\;610\,\AA`.
 """
