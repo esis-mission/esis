@@ -93,8 +93,10 @@ def lines(
     ------
     ValueError
         If only one of `temperature` and `emission_measure` is given,
-        or if one of the ions emits no line between `wavelength_min` and
-        `wavelength_max`.
+        if one of the ions emits no line between `wavelength_min` and
+        `wavelength_max`,
+        or if the lines of one of the ions cannot be computed at one of the
+        temperatures.
 
     Notes
     -----
@@ -150,15 +152,20 @@ def lines(
     temperature = temperature.explicit
     emission_measure = na.broadcast_to(emission_measure, temperature.shape)
 
+    # an ion given twice is computed once, or its lines would be counted twice
+    ions = list(dict.fromkeys(ions))
+
+    # The cache is keyed on the numbers of a quantity and not on its units,
+    # so each quantity is given in one unit, whichever it was given in.
     transitions = _transitions(
-        ions=list(ions),
-        wavelength_min=wavelength_min,
-        wavelength_max=wavelength_max,
-        temperature=temperature.ndarray,
-        emission_measure=emission_measure.ndarray,
-        pressure=pressure,
+        ions=ions,
+        wavelength_min=float(wavelength_min.to_value(u.AA)),
+        wavelength_max=float(wavelength_max.to_value(u.AA)),
+        temperature=temperature.ndarray.to_value(u.K),
+        emission_measure=emission_measure.ndarray.to_value(1 / u.cm**5),
+        pressure=float(pressure.to_value(u.K / u.cm**3)),
         abundance=abundance,
-        versions=versions("fiasco", "utu") | dict(chianti=_version_chianti()),
+        versions=versions("fiasco", "utu") | _database(),
         axis_temperature=axis_temperature,
         axis_line=axis_line,
     )
@@ -174,6 +181,13 @@ def lines(
     for name in ions:
         where = ion == name
         photons_ion = photons[where]
+        if not np.all(np.isfinite(photons_ion.ndarray)):
+            raise ValueError(
+                f"The lines of the ion {name!r} cannot be computed at every "
+                f"temperature, as when one of the temperatures is outside "
+                f"those at which CHIANTI tabulates how much of its element "
+                f"is in that ion."
+            )
         if photons_ion.size == 0 or not photons_ion.max().ndarray > 0:
             raise ValueError(
                 f"The ion {name!r} emits no line between {wavelength_min} "
@@ -193,11 +207,21 @@ def lines(
     return result[order]
 
 
-def _version_chianti() -> str:
-    """Return the version of the CHIANTI database which :mod:`fiasco` reads."""
-    from fiasco.util import read_chianti_version
+def _database() -> dict[str, int | str]:
+    """
+    Identify the CHIANTI database which :mod:`fiasco` computes from.
 
-    return str(read_chianti_version(fiasco.defaults["ascii_dbase_root"]))
+    It is identified by the path of its file, the size of the file, and the
+    time the file was last written, so that another database, or the same
+    one built again, is another key of the cache.
+    """
+    path = pathlib.Path(fiasco.defaults["hdf5_dbase_root"])
+    status = path.stat()
+    return dict(
+        database=str(path),
+        database_size=status.st_size,
+        database_modified=status.st_mtime_ns,
+    )
 
 
 def _quiet_sun(axis: str) -> tuple[na.ScalarArray, na.ScalarArray]:
@@ -241,13 +265,13 @@ def _quiet_sun(axis: str) -> tuple[na.ScalarArray, na.ScalarArray]:
 @esis.memory.cache
 def _transitions(
     ions: list[str],
-    wavelength_min: u.Quantity,
-    wavelength_max: u.Quantity,
-    temperature: u.Quantity,
-    emission_measure: u.Quantity,
-    pressure: u.Quantity,
+    wavelength_min: float,
+    wavelength_max: float,
+    temperature: np.ndarray,
+    emission_measure: np.ndarray,
+    pressure: float,
     abundance: str,
-    versions: dict[str, None | str],
+    versions: dict[str, None | int | str],
     axis_temperature: str,
     axis_line: str,
 ) -> na.FunctionArray:
@@ -257,8 +281,11 @@ def _transitions(
     They take seconds for each ion, so they are cached. Everything they
     depend on is an argument, so that it is part of the key the cache is
     looked up by.
-    ``versions`` is not read here: it holds the versions of :mod:`fiasco`,
-    :mod:`utu`, and the CHIANTI database, any of which can change the result.
+    The key holds the numbers of a quantity and not its units, so every
+    quantity is a number in a unit which is fixed here.
+    ``versions`` is not read here: it holds the versions of :mod:`fiasco`
+    and :mod:`utu`, and the CHIANTI database they compute from, any of which
+    can change the result.
 
     Returns the transitions as :func:`utu.spectrum.lines` returns them,
     with the intensity of each as the output.
@@ -268,15 +295,17 @@ def _transitions(
     ions
         The ions to compute the transitions of.
     wavelength_min
-        The shortest wavelength of the transitions to compute.
+        The shortest wavelength of the transitions to compute, in angstroms.
     wavelength_max
-        The longest wavelength of the transitions to compute.
+        The longest wavelength of the transitions to compute, in angstroms.
     temperature
-        The temperatures of the plasma.
+        The temperatures of the plasma, in kelvin.
     emission_measure
-        The emission measure of the plasma at each temperature.
+        The emission measure of the plasma at each temperature,
+        in centimeters to the power of -5.
     pressure
-        The constant pressure of the plasma.
+        The constant pressure of the plasma,
+        in kelvin for each cubic centimeter.
     abundance
         The abundances, by their name in :mod:`fiasco`.
     versions
@@ -285,17 +314,38 @@ def _transitions(
         The name of the axis of temperature.
     axis_line
         The name of the axis along the transitions.
-    """
-    t = na.ScalarArray(temperature, axes=axis_temperature)
 
-    return utu.spectrum.lines(
+    Raises
+    ------
+    ValueError
+        If no transition of one of the ions is computed.
+    """
+    t = na.ScalarArray(temperature * u.K, axes=axis_temperature)
+
+    result = utu.spectrum.lines(
         temperature=t,
-        density=pressure / t,
-        emission_measure=na.ScalarArray(emission_measure, axes=axis_temperature),
-        wavelength_min=wavelength_min,
-        wavelength_max=wavelength_max,
+        density=pressure * u.K / u.cm**3 / t,
+        emission_measure=na.ScalarArray(
+            ndarray=emission_measure / u.cm**5,
+            axes=axis_temperature,
+        ),
+        wavelength_min=wavelength_min * u.AA,
+        wavelength_max=wavelength_max * u.AA,
         ions=ions,
         abundance=abundance,
         axis_temperature=axis_temperature,
         axis=axis_line,
     )
+
+    # An ion which could not be computed is left out of the transitions, as
+    # one with no transition is, and it may be computed the next time. An
+    # error is not cached, so the transitions are never kept without it.
+    ion = result.inputs.components["ion"].ndarray
+    for name in ions:
+        if not np.any(ion == name):
+            raise ValueError(
+                f"The ion {name!r} emits no line between {wavelength_min} "
+                f"Angstrom and {wavelength_max} Angstrom."
+            )
+
+    return result

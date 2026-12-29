@@ -83,21 +83,25 @@ def _transitions(**kwargs: object) -> na.FunctionArray:
     """
     Return made-up transitions, so that a test runs without CHIANTI.
 
-    They are laid out as :func:`utu.spectrum.lines` lays them out, and the
-    transition of the ion ``"D 4"`` emits nothing.
+    They are laid out as :func:`utu.spectrum.lines` lays them out. The
+    transition of the ion ``"D 4"`` emits nothing, and the intensity of that
+    of the ion ``"E 5"`` is not a number.
     """
     return na.FunctionArray(
         inputs=na.CartesianNdVectorArray(
             components=dict(
-                wavelength=na.ScalarArray([620, 600, 610, 605, 615] * u.AA, axes="l"),
+                wavelength=na.ScalarArray(
+                    ndarray=[620, 600, 610, 605, 615, 625] * u.AA,
+                    axes="l",
+                ),
                 ion=na.ScalarArray(
-                    ndarray=np.array(["A 1", "A 1", "B 2", "A 1", "D 4"]),
+                    ndarray=np.array(["A 1", "A 1", "B 2", "A 1", "D 4", "E 5"]),
                     axes="l",
                 ),
             ),
         ),
         outputs=na.ScalarArray(
-            ndarray=[3, 6, 5, 0.3, 0] * u.erg / u.s / u.cm**2,
+            ndarray=[3, 6, 5, 0.3, 0, np.nan] * u.erg / u.s / u.cm**2,
             axes="l",
         ),
     )
@@ -113,7 +117,7 @@ def made_up(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     """
     module = esis.flights.f1.spectrum._lines
     monkeypatch.setattr(module, "_transitions", _transitions)
-    monkeypatch.setattr(module, "_version_chianti", lambda: "none")
+    monkeypatch.setattr(module, "_database", lambda: dict())
     temperature = na.geomspace(1e5, 1e6, axis="t", num=3) * u.K
     return dict(
         temperature=temperature,
@@ -147,6 +151,54 @@ def test_lines_fraction_min_made_up(made_up: dict[str, object]) -> None:
     assert result.outputs.ndarray[1] == pytest.approx(0.3 * 605 / (6 * 600))
 
 
+def test_lines_ions_repeated(made_up: dict[str, object]) -> None:
+    # an ion given twice is counted once
+    result = spectrum.lines(ions=("A 1", "A 1", "B 2"), **made_up)
+    expected = spectrum.lines(ions=("A 1", "B 2"), **made_up)
+    assert np.all(result.inputs == expected.inputs)
+    assert np.all(result.outputs == expected.outputs)
+
+
+def test_lines_units(
+    made_up: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The cache is keyed on the numbers of a quantity and not on its units,
+    # so the transitions are asked for in the same units, whichever units the
+    # quantities are given in.
+    given = []
+
+    def transitions(**kwargs: object) -> na.FunctionArray:
+        given.append(kwargs)
+        return _transitions()
+
+    module = esis.flights.f1.spectrum._lines
+    monkeypatch.setattr(module, "_transitions", transitions)
+
+    spectrum.lines(
+        ions=("A 1", "B 2"),
+        wavelength_min=58 * u.nm,
+        wavelength_max=63.5 * u.nm,
+        temperature=na.ScalarArray([0.1, 1] * u.MK, axes="t"),
+        emission_measure=1e36 / u.m**5,
+        pressure=1e21 * u.K / u.m**3,
+        axis_temperature="t",
+        axis_line="l",
+    )
+
+    (kwargs,) = given
+    expected = dict(
+        wavelength_min=580,
+        wavelength_max=635,
+        temperature=[1e5, 1e6],
+        emission_measure=[1e26, 1e26],
+        pressure=1e15,
+    )
+    for name, value in expected.items():
+        assert not isinstance(kwargs[name], u.Quantity)
+        assert kwargs[name] == pytest.approx(value)
+
+
 @pytest.mark.parametrize(
     argnames="ion",
     argvalues=[
@@ -158,6 +210,11 @@ def test_lines_ion_invalid(made_up: dict[str, object], ion: str) -> None:
     # an ion with no transition, and one whose transition emits nothing
     with pytest.raises(ValueError, match=f"The ion '{ion}' emits no line"):
         spectrum.lines(ions=("A 1", ion), **made_up)
+
+
+def test_lines_not_finite(made_up: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="'E 5' cannot be computed at every"):
+        spectrum.lines(ions=("A 1", "E 5"), **made_up)
 
 
 @pytest.mark.parametrize(
@@ -247,3 +304,26 @@ def test_lines_pressure() -> None:
         ratio.append(result.outputs.ndarray[1])
     assert ratio[0] == pytest.approx(ratio[1], rel=1e-3)
     assert ratio[0] != ratio[1]
+
+
+@needs_database
+def test_lines_ion_absent() -> None:
+    # He I has no line this near O III 600 A
+    with pytest.raises(ValueError, match="The ion 'He 1' emits no line"):
+        spectrum.lines(
+            ions=("He 1",),
+            wavelength_min=599 * u.AA,
+            wavelength_max=601 * u.AA,
+        )
+
+
+@needs_database
+def test_lines_temperature_invalid() -> None:
+    # CHIANTI does not say how much oxygen is O IV at a thousand kelvin
+    with pytest.raises(ValueError, match="'O 4' cannot be computed at every"):
+        spectrum.lines(
+            ions=("O 4",),
+            temperature=na.ScalarArray([1e3, 2.5e5] * u.K, axes="t"),
+            emission_measure=1e26 / u.cm**5,
+            axis_temperature="t",
+        )
