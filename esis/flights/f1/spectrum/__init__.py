@@ -13,6 +13,7 @@ from . import Mg_X_625
 from . import He_I
 from . import He_II
 from . import Si_IV
+from ._lines import lines
 
 __all__ = [
     "O_V",
@@ -21,4 +22,5 @@ __all__ = [
     "He_I",
     "He_II",
     "Si_IV",
+    "lines",
 ]
