@@ -214,7 +214,10 @@ def instrument_level_4(
 
     The scene of an ion is in units of the photons of its brightest line,
     and its velocities are measured from the rest wavelength of that line.
-    The ions are in the order of their first line in `lines`.
+    The ions are in the order of their first line in `lines`,
+    and the model names them, as its
+    :attr:`~ctis.instruments.OptikaInstrument.ion`,
+    so the scene of an ion is found by its name.
 
     Parameters
     ----------
@@ -318,10 +321,10 @@ def instrument_level_4(
         )
 
     wavelength = lines.inputs.components["wavelength"]
-    ion = lines.inputs.components["ion"]
+    ion = _ions(lines, axis_ion=axis_ion)
 
     # a line emits for the one ion it belongs to
-    ratio_line = (ion == _ions(lines, axis_ion=axis_ion)) * lines.outputs
+    ratio_line = (lines.inputs.components["ion"] == ion) * lines.outputs
 
     # the velocities of an ion are measured from its brightest line
     wavelength_rest = wavelength[np.argmax(ratio_line, axis=axis_line)]
@@ -354,4 +357,5 @@ def instrument_level_4(
         wavelength_line=wavelength,
         ratio_line=ratio_line,
         where_sensor=where_sensor,
+        ion=ion,
     )

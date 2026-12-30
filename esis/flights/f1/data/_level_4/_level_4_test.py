@@ -193,6 +193,9 @@ _ratio_line = np.array(
 _wavelength_rest = [584.3, 609.83, 609.79, 629.7] * u.AA
 """The brightest line of each ion of :func:`_lines`."""
 
+_ion = ["He 1", "O 4", "Mg 10", "O 5"]
+"""The ions of :func:`_lines`, in the order of their first line."""
+
 
 @pytest.fixture(scope="module")
 def instrument() -> ctis.instruments.OptikaInstrument:
@@ -202,7 +205,7 @@ def instrument() -> ctis.instruments.OptikaInstrument:
 
 def _scene(
     instrument: ctis.instruments.OptikaInstrument,
-    index: dict[str, int | slice],
+    index: dict[str, int | slice | na.AbstractScalar],
 ) -> na.ScalarArray:
     """
     Make a scene which is uniform in some of its cells and dark in the rest.
@@ -212,7 +215,7 @@ def _scene(
     instrument
         The model the scene is for.
     index
-        The cells which are lit.
+        The cells which are lit, as an index of the scene.
     """
     axes = (instrument.axis_wavelength, *instrument.axis_scene_xy)
     shape = instrument.coordinates_scene.cell_centers(axes).shape
@@ -242,26 +245,28 @@ def test_instrument_level_4(instrument: ctis.instruments.OptikaInstrument) -> No
     assert instrument.num_channel == 4
     assert instrument.channel.shape == dict(channel=4)
     assert instrument.where_sensor is None
+    assert np.all(instrument.ion == na.ScalarArray(np.array(_ion), axes="ion"))
 
     assert np.all(instrument.wavelength_line == lines.inputs.components["wavelength"])
     ratio_line = instrument.ratio_line.ndarray_aligned(("ion", "line"))
     assert np.array_equal(ratio_line, _ratio_line)
 
 
-@pytest.mark.parametrize("index_ion", [0, 1, 2, 3])
+@pytest.mark.parametrize("ion", _ion)
 def test_instrument_level_4_image(
     instrument: ctis.instruments.OptikaInstrument,
-    index_ion: int,
+    ion: str,
 ) -> None:
     """
-    The scene of an ion is imaged where each of its lines lands.
+    The scene of an ion, found by its name, is imaged where each of its lines lands.
 
     Parameters
     ----------
-    index_ion
+    ion
         The ion which is lit.
     """
-    scene = _scene(instrument, dict(ion=index_ion))
+    index_ion = np.argmax(instrument.ion == ion, axis="ion")
+    scene = _scene(instrument, index_ion)
     image = instrument.image(scene, noise=False).outputs
     assert image.shape == dict(channel=4, detector_x=2048, detector_y=1040)
 
@@ -279,7 +284,7 @@ def test_instrument_level_4_image(
     near = np.abs(pixel["detector_x"] * u.pix - landed.x) < radius
     near = near & (np.abs(pixel["detector_y"] * u.pix - landed.y) < radius)
 
-    emits = instrument.ratio_line[dict(ion=index_ion)] > 0
+    emits = instrument.ratio_line[index_ion] > 0
     lit = image > 0
     assert np.all(np.any(near & emits, axis="line") | ~lit)
     assert np.all(np.any(near & lit, axis=("detector_x", "detector_y")) | ~emits)
@@ -321,6 +326,7 @@ def test_instrument_level_4_axes() -> None:
     )
     assert result.coordinates_scene.shape == dict(i=4, v=5, x=5, y=5)
     assert result.channel.shape == dict(c=4)
+    assert np.all(result.ion == na.ScalarArray(np.array(_ion), axes="i"))
     assert np.array_equal(result.ratio_line.ndarray_aligned(("i", "l")), _ratio_line)
 
     scene = _scene(result, dict())

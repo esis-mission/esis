@@ -25,7 +25,7 @@ dependencies = [
     "h5py",
     "named-arrays~=2.14",
     "optika~=3.10",
-    "ctis~=1.0",
+    "ctis~=1.1",
     "msfc-ccd~=1.2",
     "solar-dynamics-observatory~=1.4",
     "interface-region-imaging-spectrograph~=1.0,>=1.0.1",
