@@ -24,7 +24,7 @@ dependencies = [
     "pooch",
     "h5py",
     "named-arrays~=2.14",
-    "optika[baffles]~=3.9",
+    "optika[baffles]~=4.0",
     "msfc-ccd~=1.2",
     "solar-dynamics-observatory~=1.4",
     "interface-region-imaging-spectrograph~=1.0,>=1.0.1",
