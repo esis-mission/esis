@@ -9,6 +9,7 @@ from ._instruments import (
     design,
     design_visible,
 )
+from ._baffles import baffles
 
 __all__ = [
     "materials",
@@ -18,4 +19,5 @@ __all__ = [
     "design_single",
     "design",
     "design_visible",
+    "baffles",
 ]
