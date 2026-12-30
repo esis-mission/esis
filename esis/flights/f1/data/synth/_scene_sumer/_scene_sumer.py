@@ -261,9 +261,13 @@ def scene_sumer(
         other by as much as 20 kilometers per second in some passes,
         with :meth:`~soho.sumer.SpectrographObservation.remove_tilt`,
         which assumes that the Sun itself has no such gradient.
-        It shares each column of a row between two neighbouring columns,
+        It moves the wavelengths of each row rather than resampling its
+        spectrum,
+        and the spectra are resampled once, after all of the corrections,
+        onto one set of wavelengths, by
+        :func:`~esis.data.synth.scene_sumer_observation`,
         which widens the line by up to half a kilometer per second,
-        by an amount which changes along the slit.
+        by an amount which changes from one pixel to the next.
         If :obj:`None`, it is removed from the passes which the column
         ``tilt`` of :func:`passes_sumer` marks,
         those of the quiet Sun, coronal holes, and filaments on the disk,

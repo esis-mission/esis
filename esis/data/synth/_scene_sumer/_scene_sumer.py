@@ -421,6 +421,14 @@ def scene_sumer_observation(
     some band of exposures or of rows along the slit, are dimmer than 0.45 of
     the column inside them, up to four.
 
+    The spectra are cut and fitted on one set of columns,
+    so if :meth:`~soho.sumer.SpectrographObservation.remove_drift`,
+    :meth:`~soho.sumer.SpectrographObservation.remove_trend`, or
+    :meth:`~soho.sumer.SpectrographObservation.remove_tilt` moved the
+    wavelengths of the exposures or of the rows of the slit,
+    the spectra are first resampled onto one set of wavelengths, once, with
+    :meth:`~soho.sumer.SpectrographObservation.regrid_wavelength`.
+
     The scene reaches as far toward the blue as toward the red,
     as far as the shorter side allows,
     so that the wings it keeps on one side are not missing on the other.
@@ -487,6 +495,7 @@ def scene_sumer_observation(
     ValueError
         If no column of the observation is kept.
     """
+    observation = observation.regrid_wavelength()
     axis_x = observation.axis_detector_x
     axis_y = observation.axis_detector_y
     axis_velocity = observation.axis_wavelength
