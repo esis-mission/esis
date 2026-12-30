@@ -339,3 +339,58 @@ def test_instrument_level_4_lines_axis() -> None:
     """Lines which are not along the axis that is named are refused."""
     with pytest.raises(ValueError, match="`lines` should have the one axis 'line'"):
         esis.flights.f1.data.instrument_level_4(lines=_lines(axis="l"), **_grid)
+
+
+def test_instrument_level_4_order(
+    instrument: ctis.instruments.OptikaInstrument,
+) -> None:
+    """
+    Lines given in another order are the same model.
+
+    The ions follow their first line, and a scene which is as bright in every
+    ion is imaged the same.
+    """
+    order = na.ScalarArray(np.array([5, 0, 3, 1, 4, 2]), axes="line")
+    result = esis.flights.f1.data.instrument_level_4(
+        lines=_lines()[dict(line=order)],
+        **_grid,
+    )
+    assert result.ion.ndarray.tolist() == ["O 5", "He 1", "O 4", "Mg 10"]
+
+    image = instrument.image(_scene(instrument, dict()), noise=False).outputs
+    image_result = result.image(_scene(result, dict()), noise=False).outputs
+    assert np.abs(image_result - image).max() < 1e-9 * image.max()
+
+
+def test_instrument_level_4_one_line() -> None:
+    """One spectral line is enough to make a model."""
+    result = esis.flights.f1.data.instrument_level_4(
+        lines=_lines()[dict(line=slice(5, 6))],
+        **_grid,
+    )
+    assert result.ion.ndarray.tolist() == ["O 5"]
+    assert result.coordinates_scene.shape["ion"] == 1
+
+    image = result.image(_scene(result, dict()), noise=False).outputs
+    assert np.all(image.sum(("detector_x", "detector_y")) > 0)
+
+
+def test_instrument_level_4_channel(
+    instrument: ctis.instruments.OptikaInstrument,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A system given with the names of its channels needs no model of the flight."""
+    monkeypatch.setattr(esis.flights.f1.optics, "distortion_fit", None)
+
+    channel = na.ScalarArray(np.array(["a", "b", "c", "d"]), axes="channel")
+    result = esis.flights.f1.data.instrument_level_4(
+        lines=_lines(),
+        system=instrument.system,
+        channel=channel,
+        **_grid,
+    )
+    assert result.system is instrument.system
+    assert result.channel is channel
+
+    image = result.image(_scene(result, dict()), noise=False).outputs
+    assert np.all(image.sum(("detector_x", "detector_y")) > 0)

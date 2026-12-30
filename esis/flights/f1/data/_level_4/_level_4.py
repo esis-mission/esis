@@ -1,6 +1,7 @@
 import math
 import numpy as np
 import astropy.units as u
+import astropy.constants
 import named_arrays as na
 import optika
 import ctis
@@ -173,6 +174,42 @@ def _ions(
     return na.ScalarArray(np.array(names), axes=axis_ion)
 
 
+def _wavelength_linearized(
+    wavelength: na.AbstractScalar,
+    velocity: na.AbstractScalar,
+    axis_line: str,
+) -> na.ScalarArray:
+    """
+    Choose the wavelengths which the optics are linearized at.
+
+    They are those of each spectral line at rest and at the two ends of the
+    grid of velocities, so that they span every wavelength which the model
+    images, along one axis and in increasing order, which the model of the
+    effective area of the linear system interpolates along.
+    There are three for each line, as many as the quadratic which the
+    linear system fits in wavelength needs, however few the lines are.
+
+    Parameters
+    ----------
+    wavelength
+        The rest wavelength of each spectral line, along `axis_line`.
+    velocity
+        The velocities of the grid of each scene.
+    axis_line
+        The logical axis of `wavelength`, which separates the spectral lines.
+    """
+    axis_shift = f"{axis_line}_shift"
+    axis_linearized = f"{axis_line}_linearized"
+
+    shift = na.linspace(velocity.min(), velocity.max(), axis=axis_shift, num=3)
+    shift = (shift / astropy.constants.c).to(u.dimensionless_unscaled)
+
+    result = wavelength * (1 + shift)
+    result = result.combine_axes((axis_line, axis_shift), axis_new=axis_linearized)
+
+    return result[np.argsort(result, axis=axis_linearized)]
+
+
 def instrument_level_4(
     lines: na.FunctionArray[na.CartesianNdVectorArray, na.AbstractScalar],
     field: u.Quantity | na.AbstractCartesian2dVectorArray,
@@ -180,6 +217,7 @@ def instrument_level_4(
     pitch_field: u.Quantity = 0.75 * u.arcsec,
     pitch_velocity: u.Quantity = 17.5 * u.km / u.s,
     system: None | optika.systems.AbstractLinearSystem = None,
+    channel: None | na.AbstractScalar = None,
     where_sensor: None | na.AbstractScalarArray = None,
     axis_channel: str = "channel",
     axis_ion: str = "ion",
@@ -243,7 +281,13 @@ def instrument_level_4(
         `axis_channel`.
         If :obj:`None` (the default), the distortion fit of the flight,
         :func:`~esis.flights.f1.optics.distortion_fit`,
-        linearized at the rest wavelengths of `lines`.
+        linearized at the wavelengths of each of `lines` at rest and at the
+        two ends of the grid of velocities, so that the lines can be given
+        in any order, and one line is enough.
+    channel
+        The name of each channel of `system`, along `axis_channel`.
+        If :obj:`None` (the default), the names of the cameras of the
+        flight, which are those of the default `system`.
     where_sensor
         The pixels of the sensors which the model accounts for,
         as an array of booleans which is true for each of them,
@@ -340,15 +384,25 @@ def instrument_level_4(
         axis_field_y=axis_field_y,
     )
 
-    model = esis.flights.f1.optics.distortion_fit(axis_channel=axis_channel)
+    if system is None or channel is None:
+        model = esis.flights.f1.optics.distortion_fit(axis_channel=axis_channel)
 
-    if system is None:
-        system = model.system.linearize(wavelength=wavelength)
+        if system is None:
+            system = model.system.linearize(
+                wavelength=_wavelength_linearized(
+                    wavelength=wavelength,
+                    velocity=coordinates.velocity,
+                    axis_line=axis_line,
+                ),
+            )
+
+        if channel is None:
+            channel = model.camera.channel
 
     return ctis.instruments.OptikaInstrument(
         system=system,
         coordinates_scene=coordinates,
-        channel=model.camera.channel,
+        channel=channel,
         axis_channel=axis_channel,
         axis_wavelength=axis_velocity,
         axis_scene_xy=(axis_field_x, axis_field_y),
