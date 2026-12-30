@@ -108,64 +108,16 @@ Derived products are memoized by ``esis.memory`` under ``~/.esis/cache``.
 Features
 ========
 
-- A parametric model of the ESIS optical system
-  (:class:`esis.optics.FrontAperture`, :class:`esis.optics.CentralObscuration`,
-  :class:`esis.optics.PrimaryMirror`, :class:`esis.optics.FieldStop`,
-  :class:`esis.optics.Grating`, :class:`esis.optics.Filter`, and
-  :class:`esis.optics.Camera`), assembled into an
-  :class:`esis.optics.Instrument` and built on :doc:`optika <optika:index>`.
-- Raytrace-based characterization of the instrument: point spread function,
-  effective area, throughput, vignetting, and distortion.
-- Both the final optical design (:func:`esis.flights.f1.optics.design`) and an
-  as-built model of the instrument that actually flew
-  (:func:`esis.flights.f1.optics.as_built`), along with the best-fit distortion
-  parameters recovered from the flight images
-  (:func:`esis.flights.f1.optics.distortion_fit`).
-- A data-reduction pipeline organized by processing level, from the raw FITS
-  files (:class:`esis.data.Level_0`) to calibrated maps of the photons incident
-  on each sensor (:class:`esis.data.Level_1`), with bias and dark subtraction
-  and cosmic-ray removal, and the grid of the Level-4 cubes which the images
-  are inverted onto (:func:`esis.flights.f1.data.coordinates_level_4`).
-- Synthetic solar scenes assembled from SDO/AIA
-  (:func:`esis.data.synth.scene_aia`), IRIS
-  (:func:`esis.data.synth.scene_iris`), and SOHO/SUMER
-  (:func:`esis.flights.f1.data.synth.scene_sumer`) observations, for validating
-  the forward model against a known truth and training inversions,
-  and a function which cuts a scene into the frames of a training set
-  (:func:`esis.data.synth.frames`).
-- Flight-specific configurations for both the 2019 flight
-  (:mod:`esis.flights.f1`) and the planned 2027 flight
-  (:mod:`esis.flights.f2`), including the :mod:`esis.nsroc` timelines.
-- Every model and dataset is an n-dimensional
-  :doc:`named-arrays <named_arrays:index>` object, so wavelength, field, pupil,
-  channel, and time are addressed by name, and uncertainties propagate
-  automatically.
-
-|
-
-Mission Requirements
-====================
-The performance required of the optical system for mission success, available
-programmatically from :func:`esis.flights.f1.optics.requirements`.
-
-.. list-table::
-    :header-rows: 1
-    :widths: 40 30
-
-    * - Quantity
-      - Requirement
-    * - Spatial resolution
-      - 1.5 Mm
-    * - Spectral resolution
-      - 18 km/s
-    * - Field of view
-      - 10 arcmin
-    * - Signal-to-noise ratio
-      - 17.3
-    * - Cadence
-      - 15 s
-    * - Observation length
-      - 150 s
+- A parametric optical model of ESIS (:mod:`esis.optics`), built on
+  :doc:`optika <optika:index>`.
+- The design of each flight, and an as-built model of the instrument that flew
+  in 2019 (:mod:`esis.flights`).
+- A data-reduction pipeline, from raw images to calibrated maps of the incident
+  photons (:mod:`esis.data`).
+- Synthetic solar scenes made from AIA, IRIS, and SUMER observations, for
+  testing inversions against a known truth (:mod:`esis.flights.f1.data.synth`).
+- Named axes and automatic uncertainty propagation, using
+  :doc:`named-arrays <named_arrays:index>`.
 
 |
 
@@ -176,8 +128,9 @@ A series of notebooks which demonstrate the functionality of this package.
 Flight 1 (2019)
 ---------------
 .. toctree::
-    :maxdepth: 2
+    :maxdepth: 1
 
+    reports/requirements
     reports/point-spread-function
     reports/throughput
     reports/aia-image-simulation
@@ -189,7 +142,7 @@ Flight 1 (2019)
 Flight 2 (Planned 2027)
 -----------------------
 .. toctree::
-    :maxdepth: 2
+    :maxdepth: 1
 
     reports/f2/design
     reports/f2/primary
