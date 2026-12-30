@@ -51,39 +51,16 @@ Derived products are memoized under `~/.esis/cache`.
 
 ## Features
 
-- A parametric model of the ESIS optical system (front aperture, central
-  obscuration, primary mirror, field stop, gratings, thin-film filters, and
-  cameras) built on [optika](https://github.com/sun-data/optika).
-- Raytrace-based characterization of the instrument: point spread function,
-  effective area, throughput, vignetting, and distortion.
-- Both the final optical design and an as-built model of the instrument that
-  actually flew, along with the best-fit distortion parameters recovered from
-  the flight images.
-- A data-reduction pipeline organized by processing level, from the raw FITS
-  files (Level 0) to calibrated maps of the photons incident on each sensor
-  (Level 1), with bias and dark subtraction and cosmic-ray removal.
-- Synthetic solar scenes assembled from SDO/AIA and IRIS observations, for
-  validating the forward model against a known truth.
-- Flight-specific configurations for both the 2019 flight (`f1`) and the
-  planned 2027 flight (`f2`), including the NSROC timelines.
-- Every model and dataset is an n-dimensional
-  [named-arrays](https://github.com/sun-data/named-arrays) object, so
-  wavelength, field, pupil, channel, and time are addressed by name, and
-  uncertainties propagate automatically.
-
-## Mission Requirements
-
-| Quantity | Requirement |
-| --- | --- |
-| Spatial resolution | 1.5 Mm |
-| Spectral resolution | 18 km/s |
-| Field of view | 10 arcmin |
-| Signal-to-noise ratio | 17.3 |
-| Cadence | 15 s |
-| Observation length | 150 s |
-
-These are available programmatically from
-`esis.flights.f1.optics.requirements()`.
+- A parametric optical model of ESIS, built on
+  [optika](https://github.com/sun-data/optika).
+- The design of each flight, and an as-built model of the instrument that flew
+  in 2019.
+- A data-reduction pipeline, from raw images to calibrated maps of the incident
+  photons.
+- Synthetic solar scenes made from AIA, IRIS, and SUMER observations, for
+  testing inversions against a known truth.
+- Named axes and automatic uncertainty propagation, using
+  [named-arrays](https://github.com/sun-data/named-arrays).
 
 ## Quickstart
 
