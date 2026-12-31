@@ -220,7 +220,6 @@ Future Work
     :maxdepth: 1
 
     roadmap.rst
-    schedule.rst
 
 |
 
