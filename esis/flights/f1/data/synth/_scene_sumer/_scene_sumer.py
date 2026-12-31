@@ -188,6 +188,8 @@ def scene_sumer(
     remove_bad_steps: bool = True,
     trim_slit: bool = True,
     remove_stripes: None | bool = None,
+    remove_drift: bool = True,
+    remove_trend: None | bool = None,
     remove_tilt: None | bool = None,
     axis_detector_x: str = "detector_x",
     axis_detector_y: str = "detector_y",
@@ -208,8 +210,10 @@ def scene_sumer(
     since the scale of some of the files is off by as much as 17 columns.
     Bad raster steps are replaced, the rows beyond the ends of the slit are
     left out, the stripes of the scans of the polar coronal holes are
-    removed, and so is the tilt of the line along the slit in the passes of
-    the quiet Sun, coronal holes, and filaments on the disk,
+    removed, so is the periodic drift of the line with time in the passes
+    long enough to measure it, and so are the steady trend of the line with
+    time and the tilt of the line along the slit in the passes of the quiet
+    Sun, coronal holes, and filaments on the disk,
     before :func:`~esis.data.synth.scene_sumer_observation` makes
     the scene, which subtracts the neighbouring lines of O V where they are
     weak, so that its wings are kept as far as the window reaches,
@@ -255,6 +259,49 @@ def scene_sumer(
         If :obj:`None`, they are removed from the scans of the polar coronal
         holes, which the column ``polar`` of :func:`passes_sumer` marks,
         and not if `time_start` names no pass of it.
+    remove_drift
+        Whether to remove the periodic drift of the line with time,
+        an instrumental shift of the whole slit which rises and falls with a
+        period of about two hours, by as much as 1.6 to 2.9 kilometers per
+        second in most of the long passes of 1996 and 1997,
+        with :meth:`~soho.sumer.SpectrographObservation.remove_drift`,
+        which fits a sinusoid of 1.75 to 2.5 hours, with a straight line,
+        to the median shift of each exposure, and removes the sinusoid alone.
+        It leaves alone the passes whose exposures measured span less than
+        four hours, in which a sinusoid could not be told from the change of
+        the line toward the limb,
+        and those whose sinusoid fits best at the shortest or the longest
+        period tried,
+        so it changes 27 of the passes of :func:`passes_sumer`:
+        the scans of the polar coronal holes of 1996 which stay on the disk
+        for five hours or more, but for 1996-07-28T16:51,
+        and the passes 1996-09-16T16:07 and 1997-04-23T13:44.
+        It moves the wavelengths of each exposure rather than resampling its
+        spectrum.
+    remove_trend
+        Whether to remove the steady trend of the line with time,
+        an instrumental shift of the whole slit which changes the line by
+        0.9 to 7.6 kilometers per second from the start to the end of 21 of
+        the 24 passes of the quiet Sun, coronal holes, and filaments on the
+        disk which last 0.7 hours or more,
+        with :meth:`~soho.sumer.SpectrographObservation.remove_trend`,
+        which fits a plane in time and along the slit to the median shifts
+        of blocks of exposures and rows, once the periodic drift is removed,
+        and removes its slope in time,
+        along with the gradient which the rotation of the Sun puts across
+        the raster, no more than 0.6 kilometers per second.
+        It leaves alone the passes whose exposures measured span less than
+        half an hour, in which the Sun scatters the line about as much as the
+        instrument can change it.
+        It moves the wavelengths of each exposure rather than resampling its
+        spectrum.
+        If :obj:`None`, it is removed from the passes which the column
+        ``tilt`` of :func:`passes_sumer` marks, as the tilt is,
+        so it changes the 24 of them which last half an hour or more,
+        but not from the scans of the polar coronal holes,
+        whose shift of O V mostly goes to the blue as they step out toward
+        the limb and to the red as they step in,
+        nor if `time_start` names no pass.
     remove_tilt
         Whether to remove the tilt of the line along the slit,
         an instrumental shift which changes from one end of the slit to the
@@ -332,6 +379,12 @@ def scene_sumer(
         remove_stripes = polar
     if remove_stripes:
         observation = observation.remove_stripes()
+    if remove_drift:
+        observation = observation.remove_drift()
+    if remove_trend is None:
+        remove_trend = tilt
+    if remove_trend:
+        observation = observation.remove_trend()
     if remove_tilt is None:
         remove_tilt = tilt
     if remove_tilt:
