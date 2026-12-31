@@ -57,6 +57,8 @@ doc = [
     # only the MART tutorial inverts images, so the inversion package is
     # needed to build the docs but not to use esis
     "ctis~=0.6",
+    # only the atmospheric transmission report evaluates NRLMSIS
+    "pymsis",
 ]
 
 [project.urls]

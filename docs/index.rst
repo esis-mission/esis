@@ -149,6 +149,7 @@ Flight 2 (Planned 2027)
     reports/f2/grating
     reports/f2/coating
     reports/f2/synthetic-image
+    reports/f2/atmospheric-transmission
 
 |
 
