@@ -71,7 +71,18 @@ _num_column_edge_max = 4
 _num_sigma_covered = 2
 """
 How many standard deviations past the center of a neighbouring line the window
-must reach for the line to be subtracted, so that its fit sees both its sides.
+must reach for the line to be subtracted, so that its fit sees both its sides,
+and for the width of the fit to decide how far short of the line the scene is
+cut if the line is not subtracted.
+
+In the passes of :func:`~esis.flights.f1.data.synth.passes_sumer`,
+the neighbouring line to the red, about 215 km/s from O V 629.7 Angstroms,
+has a standard deviation of 19 to 38 km/s, 22 at the median, in the 26 passes
+whose window reaches this far past it.
+In the 46 whose window does not, which ends about 28 km/s past its center,
+the fit gives 15 to 49 km/s, 30 at the median,
+and as much as 7 km/s more or less from the even than from the odd exposures
+of the same pass.
 """
 
 _prominence_max = 0.01
@@ -126,6 +137,36 @@ def _gaussian(
     return np.exp(-np.square((velocity - center) / sigma) / 2)
 
 
+def _brightest(
+    profile: np.ndarray,
+    velocity: np.ndarray,
+    velocity_expected: float,
+) -> None | int:
+    """
+    Return the brightest column near where a neighbouring line is expected.
+
+    The column is looked for within :data:`_shift_neighbour_max` of where the
+    line is expected, among the columns which are observed,
+    and :obj:`None` is returned if none of them is.
+
+    Parameters
+    ----------
+    profile
+        The mean profile of the observation,
+        not a number (NaN) in the columns no exposure observed.
+    velocity
+        The velocity of the middle of each column, in :data:`_unit_velocity`.
+    velocity_expected
+        Where the neighbouring line is expected, in :data:`_unit_velocity`.
+    """
+    shift_max = _shift_neighbour_max.to_value(_unit_velocity)
+    observed = np.isfinite(profile)
+    search = observed & (np.abs(velocity - velocity_expected) <= shift_max)
+    if not np.any(search):
+        return None
+    return int(np.flatnonzero(search)[np.argmax(profile[search])])
+
+
 def _neighbour(
     profile: np.ndarray,
     velocity: np.ndarray,
@@ -151,10 +192,9 @@ def _neighbour(
     width = _width_neighbour.to_value(_unit_velocity)
 
     observed = np.isfinite(profile)
-    search = observed & (np.abs(velocity - velocity_expected) <= shift_max)
-    if not np.any(search):
+    index = _brightest(profile, velocity, velocity_expected)
+    if index is None:
         return None
-    index = np.flatnonzero(search)[np.argmax(profile[search])]
     guess = velocity[index]
     near = observed & (np.abs(velocity - guess) <= width)
     if np.count_nonzero(near) < _num_column_min:
@@ -412,6 +452,11 @@ def scene_sumer_observation(
     Otherwise, the scene is cut short of the neighbouring line,
     where the mean profile is lowest between the two lines,
     and at least two standard deviations short of it.
+    If the window does not reach two standard deviations past the neighbouring
+    line, the fit does not see its far side, and gives a width which is too
+    large and which changes with the least change of the profile,
+    so the width is not used: the scene is cut where the mean profile is
+    lowest between the line and the peak of the neighbouring line.
     On either side, if the mean profile has a peak beyond 80 km/s
     and before the cut, such as what is left of a subtracted line,
     or a line which is not expected,
@@ -583,11 +628,19 @@ def scene_sumer_observation(
                     limit[sign] = outer + width_column / 2
                     continue
                 stop = sign * center - 2 * sigma
+                last = stop
+                if not covered:
+                    # the fit does not see the far side of the line,
+                    # and gives a width which is too large and not steady,
+                    # so the trough is looked for as far as the peak of the line
+                    brightest = _brightest(profile_lit, middle, velocity_expected)
+                    last = max(stop, float(s[typing.cast(int, brightest)]))
             else:
                 trough_max = _velocity_trough_max.to_value(_unit_velocity)
                 stop = min(outer, trough_max)
+                last = stop
 
-            between = np.isfinite(smooth) & (s >= trough_min) & (s <= stop)
+            between = np.isfinite(smooth) & (s >= trough_min) & (s <= last)
             if np.any(between):
                 trough = s[between][np.argmin(smooth[between])]
             else:

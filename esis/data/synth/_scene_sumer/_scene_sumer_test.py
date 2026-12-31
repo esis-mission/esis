@@ -359,6 +359,55 @@ def test_neighbour_uncovered(monkeypatch: pytest.MonkeyPatch) -> None:
         assert 80 * u.km / u.s <= reach <= velocities[1] - 2 * _sigma_neighbour
 
 
+def test_neighbour_uncovered_wide(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    The width of a neighbouring line which the window does not cover is not used.
+
+    The continuum falls to the red, so the mean profile is lowest just short
+    of the red neighbouring line, which the window reaches one standard
+    deviation past, but not two.
+    Its fit is made to give three times its width, as the fit of a line
+    whose far side is not seen can,
+    which puts two standard deviations short of it well before the trough.
+    The scene still reaches the trough, as it does with the width as fitted.
+    """
+    velocities = [-175, +170] * u.km / u.s
+    observation, _ = _synthetic(
+        fraction=0.05,
+        velocities=velocities,
+        slope=-0.2,
+    )
+    neighbour = _scene_sumer._neighbour
+
+    def wide(
+        profile: np.ndarray,
+        velocity: np.ndarray,
+        velocity_expected: float,
+    ) -> None | tuple[float, float, float]:
+        """Fit each neighbouring line, and widen the red one."""
+        result = neighbour(profile, velocity, velocity_expected)
+        if result is not None and velocity_expected > 0:
+            center, sigma, height = result
+            result = center, 3 * sigma, height
+        return result
+
+    result = esis.data.synth.scene_sumer_observation(
+        observation=observation,
+        velocities_neighbour=velocities,
+    )
+    monkeypatch.setattr(_scene_sumer, "_neighbour", wide)
+    result_wide = esis.data.synth.scene_sumer_observation(
+        observation=observation,
+        velocities_neighbour=velocities,
+    )
+    _assert_symmetric(result_wide)
+    stop = velocities[1] - 2 * 3 * _sigma_neighbour
+    for reach, reach_wide in zip(_reach(result), _reach(result_wide)):
+        assert stop + 20 * u.km / u.s < reach_wide
+        assert reach_wide <= velocities[1] - 2 * _sigma_neighbour
+        assert reach_wide == reach
+
+
 def test_neighbour_close() -> None:
     """
     A strong neighbouring line too close to look for a trough is cut off.
